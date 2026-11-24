@@ -6,6 +6,7 @@ import Quickshell.Hyprland
 import "physics.js" as Physics
 import "sprites.js" as Sprites
 import "fleet.js" as Fleet
+import "memory.js" as Memory
 import "daycycle.js" as Day
 import "episodes.js" as Episodes
 import "looks.js" as Looks
@@ -36,6 +37,7 @@ Item {
     // hero stays big and the rest join as small companions (zones.js).
     show: ({ planet: true, castaway: true, station: true }),
     hero: "castaway",
+    timeScale: 1,
     rocks: 12,
     cats: 2,
     tourists: 1,
@@ -46,6 +48,8 @@ Item {
     pauseOnFullscreen: true,
     seed: 1987,
     fleet: false,
+    memoryScene: false,
+    memorySeconds: 15,
     hub: false,
     fleetSeconds: 10,
     interactiveSeconds: 120,
@@ -387,18 +391,19 @@ Item {
   }
 
   function moonEntries() {
-    var out = [], seen = ({})
-    function add(name, kind) {
-      name = cleanName(name)
-      if (!name || seen[name] || out.length >= Math.min(8, Number(cfg.maxMoons) || 8)) return
-      seen[name] = true
-      out.push({ name: name, kind: kind })
+    if (!cfg.projectMoons) return []
+    var max = Math.min(8, Number(cfg.maxMoons) || 8)
+    var aliases = workspaceNames.map(cleanName).filter(function(a) { return !!a })
+    // With the memory scene, projects orbit by importance with their own look.
+    if (cfg.memoryScene && memoryData.projects.length) {
+      var known = memoryData.projects.map(function(p) {
+        return { id: p.id, name: cleanName(p.name), aliases: p.aliases, importance: p.importance,
+                 form: p.form, gb: p.gb, language: p.language, status: p.status }
+      })
+      return Memory.memoryMoonPlan(known, aliases, max)
     }
-    if (cfg.projectMoons) {
-      for (var i = 0; i < workspaceNames.length; i++) add(workspaceNames[i], "workspace")
-      for (var j = 0; j < projectNames.length; j++) add(projectNames[j], "project")
-    }
-    return out
+    var projects = projectNames.map(function(p) { return { name: cleanName(p.name), id: p.id || "" } })
+    return Memory.moonPlan(projects, aliases, max)
   }
 
   function syncMoons() {
@@ -426,12 +431,23 @@ Item {
             { variant: k, r: 16, orbitRadius: radius })
         body.label = entries[k].name
         body.moonKind = entries[k].kind
+        body.aliases = entries[k].keys || []
+        // A project's own look (memory scene): moon or satellite, seeded and tinted.
+        var look = entries[k].look
+        body.form = look ? look.form : "moon"
+        body.tint = look ? look.tint : ""
+        body.art = look && look.form === "moon" ? Sprites.moon(look.seed, look.R, look.tint) : null
         moons.push(body)
       }
     }
     bodies = moons.concat(list)
     var map = ({})
-    for (var m = 0; m < moons.length; m++) if (moons[m].label) map[moons[m].label] = moons[m]
+    for (var m = 0; m < moons.length; m++) {
+      if (moons[m].label) map[moons[m].label] = moons[m]
+      // The fleet looks moons up by Hub alias, the memory scene by folder.
+      var keys = moons[m].aliases || []
+      for (var a = 0; a < keys.length; a++) if (!map[keys[a]]) map[keys[a]] = moons[m]
+    }
     if (fleetCtx) fleetCtx.moons = map
     moonMap = map
     moonVersion++
@@ -439,7 +455,9 @@ Item {
   property var moonMap: ({})
 
   function advance(frameTime) {
-    var dt = Math.min(Math.max(frameTime, 0), 0.05)
+    // timeScale slows the whole scene down (or speeds it up) for recording
+    // demos frame by frame; 1 is real time.
+    var dt = Math.min(Math.max(frameTime, 0), 0.05) * Math.max(0.02, Math.min(4, Number(cfg.timeScale) || 1))
     if (dt <= 0) return
     t += dt
     Physics.step(world, bodies, attractors, dt, rand)
@@ -771,7 +789,8 @@ Item {
     var names = []
     if (Array.isArray(d.projects))
       for (var i = 0; i < d.projects.length && i < 12; i++)
-        if (d.projects[i] && typeof d.projects[i].name === "string") names.push(d.projects[i].name)
+        if (d.projects[i] && typeof d.projects[i].name === "string")
+          names.push({ name: d.projects[i].name, id: typeof d.projects[i].id === "string" ? d.projects[i].id : "" })
     if (JSON.stringify(names) !== JSON.stringify(projectNames)) { projectNames = names; syncMoons() }
   }
 
@@ -805,6 +824,68 @@ Item {
     repeat: true
     triggeredOnStart: true
     onTriggered: if (!weatherProc.running) weatherProc.running = true
+  }
+
+  property var memoryData: Memory.snapshot(null)
+  property var memoryFlights: []
+  property var memorySeen: Object.create(null)
+  property bool memoryReady: false
+
+  // The scene comes from memory_probe.py: projects (cities and orbits), the
+  // planet's population, the fleet's crew and trips of shared Markdown.
+  // A change to the registry (a recall or publish) runs it at once.
+  Process {
+    id: memoryProc
+    command: ["python3", root.pluginPath("memory_probe.py")]
+      .concat(root.cfg.hub ? [] : ["--no-hub"])
+    stdout: StdioCollector {
+      onStreamFinished: root.applyMemory(text)
+    }
+  }
+
+  Timer {
+    id: memoryTimer
+    interval: Math.max(5, Number(root.cfg.memorySeconds) || 15) * 1000
+    running: root.cfg.enabled && root.cfg.memoryScene && root.layoutVersion > 0
+    repeat: true
+    triggeredOnStart: true
+    onTriggered: root.runMemoryProbe()
+    onRunningChanged: if (!running) root.clearMemory()
+  }
+
+  function runMemoryProbe() {
+    if (cfg.memoryScene && !memoryProc.running) memoryProc.running = true
+  }
+
+  FileView {
+    path: root.cfg.memoryScene ? root.configDir + "/memory.json" : ""
+    watchChanges: root.cfg.memoryScene
+    printErrors: false
+    onFileChanged: { reload(); root.runMemoryProbe() }
+  }
+
+  function clearMemory() {
+    memoryData = Memory.snapshot(null)
+    memoryFlights = []
+    memorySeen = Object.create(null)
+    memoryReady = false
+    syncMoons()  // back to the usual moons
+  }
+
+  function applyMemory(text) {
+    if (!cfg.memoryScene) return
+    var incoming
+    try { incoming = Memory.snapshot(JSON.parse(text)) } catch (e) { return }
+    var active = memoryFlights.filter(function(flight) { return t - flight.at < 6 })
+    incoming.transfers.forEach(function(transfer) {
+      if (memorySeen[transfer.id]) return
+      memorySeen[transfer.id] = true
+      if (memoryReady) active.push({ event: transfer, at: t })
+    })
+    memoryFlights = active.slice(-32)
+    memoryData = incoming
+    memoryReady = true
+    syncMoons()  // returns early when the orbits did not change
   }
 
   // ------------------------------------------------------------ fleet

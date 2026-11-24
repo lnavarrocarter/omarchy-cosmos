@@ -421,6 +421,17 @@ def usage_agents(module, now, hub_client, use_hub, ollama_unit):
         used = entry.get('limit_used')
         if type(used) in (int, float) and 0 <= used <= 100:
             agents[name]['limit_used'] = float(used)
+    # The models each agent used today ride in its ship as passengers.
+    for row in data.get('models') if isinstance(data.get('models'), list) else []:
+        if not isinstance(row, dict) or row.get('agent') not in AGENTS or not isinstance(row.get('model'), str):
+            continue
+        model = re.sub(r'[\x00-\x1f\x7f]', '', row['model']).strip()[:40]
+        if model:
+            agents[row['agent']].setdefault('models', []).append(
+                {'model': model, 'tokens': clamp_int(row.get('tokens', 0), MAX_TOKENS * 1000)})
+    for entry in agents.values():
+        if 'models' in entry:
+            entry['models'] = sorted(entry['models'], key=lambda m: -m['tokens'])[:4]
     events = []
     for event in data.get('events', [])[-MAX_EVENTS:] if isinstance(data.get('events'), list) else []:
         if (isinstance(event, dict) and event.get('agent') in AGENTS and type(event.get('at')) in (int, float)

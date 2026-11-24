@@ -334,6 +334,9 @@ def snapshot(now=None, ollama_unit=None, use_hub=True, hub_client=None):
                                                     'last_activity': self.now - 10, 'busy': False})
         self.assertEqual(snap['agents']['codex']['limit_used'], 54.0)
         self.assertTrue(snap['agents']['local']['busy'])
+        # Passengers: today's models ride in each agent's ship.
+        self.assertEqual(snap['agents']['local']['models'], [{'model': 'qwen2.5vl:7b', 'tokens': 600}])
+        self.assertNotIn('models', snap['agents']['codex'])
         self.assertEqual(snap['events'], [{'agent': 'local', 'at': self.now - 1, 'tokens': 50}])
         self.assertEqual(snap['hub']['tasks'][0]['engine'], 'codex')
         # Cosmos' unset ollamaJournal defers to Coordination's default unit; one Hub request is shared.

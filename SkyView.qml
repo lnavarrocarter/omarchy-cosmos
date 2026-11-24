@@ -321,7 +321,7 @@ Item {
         readonly property var art: {
           var sp = view.sim.sprites
           if (!body || !sp.rock) return null
-          if (kind === "moon") return sp.moon[body.variant % sp.moon.length]
+          if (kind === "moon") return body.art || (body.form === "satellite" ? sp.satellite : sp.moon[body.variant % sp.moon.length])
           if (kind === "rock") return sp.rock[body.variant % sp.rock.length]
           if (kind === "cat") return sp.cat
           if (kind === "tourist") return sp.astronaut
@@ -338,7 +338,11 @@ Item {
           px: 3
           x: bodyItem.bx - width / 2
           y: bodyItem.by - height / 2
-          rotation: { view.sim.frame; return bodyItem.kind === "moon" ? 0 : (bodyItem.body ? bodyItem.body.a : 0) }
+          rotation: {
+            view.sim.frame
+            if (bodyItem.kind !== "moon") return bodyItem.body ? bodyItem.body.a : 0
+            return bodyItem.body && bodyItem.body.form === "satellite" ? (view.sim.t * 12) % 360 : 0
+          }
         }
 
         // Project and workspace names under their moons.
@@ -348,7 +352,7 @@ Item {
           y: bodyItem.by + 26
           textFormat: Text.PlainText
           font.family: "monospace"; font.pixelSize: 11
-          color: "#c9d4ff"
+          color: bodyItem.body && bodyItem.body.tint ? bodyItem.body.tint : "#c9d4ff"
           opacity: 0.6
           text: bodyItem.body && bodyItem.body.label ? bodyItem.body.label : ""
         }
@@ -382,6 +386,8 @@ Item {
     }
 
     // Ships fly above the drifting rocks.
+    // The memory scene sits on top of the real planet, moons and fleet.
+    MemoryView { sim: view.sim; viewRef: view }
     FleetView { sim: view.sim; viewRef: view; strings: strings }
     EpisodeView { sim: view.sim; viewRef: view }
     RocketView { sim: view.sim; viewRef: view }

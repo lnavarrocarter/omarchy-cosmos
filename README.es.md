@@ -253,3 +253,77 @@ Después de editar QML ejecuta `omarchy restart shell`: la recarga en caliente n
 ## Licencia
 
 [MIT](LICENSE) © lnavarrocarter
+
+### Planetas de memoria
+
+Activa `"memoryScene": true` en la configuración de Cosmos. **El planeta de
+Cosmos es la memoria del Workbench**: cada proyecto de `~/Local/project`
+tiene una ciudad sobre él y la población total lo va transformando. La escena
+se dibuja sobre la habitual; nada se oculta.
+
+| En la escena | Qué la mueve |
+| --- | --- |
+| Ciudad de un proyecto | Su extensión crece con los GB del proyecto (escala logarítmica) y cada `agentes/[agente]*.md` es un edificio iluminado. Una baliza roja marca un proyecto donde alguien trabaja ahora (tarea del Hub o avance de Coordinación). |
+| El planeta | Un halo más brillante y un anillo de tráfico (una luz por documento compartido) a medida que crecen documentos y datos. |
+| Lunas y satélites | Cada proyecto orbita como **luna** (100 MB o más) o **satélite**, más cerca cuanto más importante (documentos, actividad reciente, estado, tamaño y trabajo en curso). Su aspecto sale de una semilla de su carpeta, su color de su lenguaje principal y se apaga o achica si está en pausa o archivado. |
+| Pasajeros | Los modelos que cada agente usó hoy viajan en su nave de la flota: una ventana iluminada por modelo y sus nombres bajo la nave. |
+| Cápsulas | Un Markdown compartido nuevo o modificado viaja de la luna del proyecto a su ciudad. |
+| Cohetes | Una lectura registrada (`memory-context.py recall` o `read`) sale de la ciudad del documento hacia la luna del proyecto que la usó. |
+
+`memory_probe.py` arma la escena cada `memorySeconds` (15 por defecto) y en
+cuanto cambia el registro de lecturas. Los GB y el lenguaje de cada proyecto
+los mide una ejecución aparte, con baja prioridad, como mucho cada 30 minutos
+(`~/.cache/cosmos/project-sizes.json`); mientras tanto se usa la última
+medición. La sonda solo entrega identificadores, nombres, rutas relativas,
+horas y cantidades; nunca texto de documentos ni prompts.
+
+Un alias del Hub corresponde a la carpeta con el mismo nombre o a la única
+que termina en `-alias` (`hub` → `workbench-hub`). Asturion usa la misma
+sonda en su pestaña Coordinación.
+
+Para cargar una versión nueva del plugin hay que reiniciar el shell con
+`omarchy-restart-shell` y comprobar después que cargó
+(`journalctl --user -t omarchy-shell --since -1min | grep -i cosmos`). No uses
+`omarchy-refresh-shell`, que además restaura `shell.json`.
+
+#### Contexto compartido entre agentes
+
+Para traer a tu sesión una sección de otro proyecto y que el viaje quede
+registrado, basta un comando, sin sesión previa:
+
+```sh
+python3 tools/memory-context.py recall --agent claude --project asturion \
+  'omarchy-cosmos/agentes/[claude]revision-memoria-cosmos.md' 'Propuesta: un solo modelo de actividad'
+```
+
+Imprime la ruta, el encabezado y el texto. `--project` es la carpeta donde
+trabajas; sin sección devuelve el archivo completo.
+
+Para un control más fino, cada sesión puede registrarse y publicar secciones.
+Usa los Markdown que los agentes ya comparten en
+`~/Local/project/<proyecto>/agentes/`. Guarda cada decisión, hallazgo o
+traspaso bajo un encabezado único en el archivo, con un enlace a su fuente
+cuando corresponda. Cada sesión usa un identificador propio y puede
+registrarse antes de publicar su primera sección. El planeta empieza vacío.
+
+```sh
+python3 tools/memory-context.py start render-1 qwen-local omarchy-cosmos --preset ocean
+python3 tools/memory-context.py publish render-1 'omarchy-cosmos/agentes/[local]render.md' 'Decisión de renderizado'
+python3 tools/memory-context.py start studio-1 otro-modelo studio --preset forge
+python3 tools/memory-context.py list --project omarchy-cosmos
+python3 tools/memory-context.py read studio-1 ID_DE_MEMORIA
+python3 tools/memory-context.py end render-1
+python3 tools/memory-context.py end studio-1
+```
+
+`publish` registra una sección que ya existe y devuelve su ID. Repetirlo
+con la misma sección y contenido conserva la misma huella. Si cambia la
+sección, publícala otra vez para que los agentes recuperen la versión actual.
+`read` devuelve la ruta, el encabezado y el texto para incorporarlo al
+contexto de la sesión. El registro de Cosmos guarda las referencias y las
+transferencias. El texto permanece en los Markdown. Ejecutar `start` con
+el mismo ID de sesión y otro proyecto mueve esa nave a la luna correspondiente.
+La acción `end` retira la nave y conserva la memoria publicada.
+
+El comando usa `~/.config/cosmos/memory.json`. Para probar con una
+instantánea aislada, indica `--snapshot RUTA` antes del subcomando.

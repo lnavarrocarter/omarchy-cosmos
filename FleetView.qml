@@ -1,5 +1,6 @@
 import QtQuick
 import "fleet.js" as Fleet
+import "memory.js" as Memory
 
 // The agent fleet in world coordinates: hangar pads with fuel tanks under
 // the station, one ship per agent, prompt scouts, and a status billboard.
@@ -211,6 +212,37 @@ Item {
         px: 3
         x: craft.sx - width / 2
         y: craft.pos.y + sprite.height / 2 - 2
+      }
+
+      // Passengers: the models this agent used today, as lit windows along the
+      // hull and their names under the ship.
+      readonly property var crew: {
+        var stats = root.info(craft.agent)
+        return stats && Array.isArray(stats.models) ? stats.models : []
+      }
+      Repeater {
+        model: craft.crew.length
+        Rectangle {
+          required property int index
+          readonly property string model: craft.crew[index].model
+          x: craft.sx - (craft.crew.length * 7) / 2 + index * 7
+          y: craft.pos.y - 3
+          width: 4; height: 4
+          color: Qt.hsla((Memory.hash(model) % 360) / 360, 0.75, 0.68, 1)
+          border.color: "#101221"; border.width: 1
+          opacity: 0.75 + 0.25 * Math.sin(root.t * 2 + index)
+        }
+      }
+      Text {
+        visible: craft.crew.length > 0
+        x: craft.sx - implicitWidth / 2
+        y: craft.pos.y + sprite.height / 2 + (craft.pos.cargo ? 16 : 4)
+        textFormat: Text.PlainText
+        font.family: "monospace"; font.pixelSize: 10
+        color: root.color(craft.agent)
+        style: Text.Outline; styleColor: "#101221"
+        opacity: 0.8
+        text: craft.crew.map(function(m) { return m.model }).join(" · ")
       }
 
       // Beacon while a task waits for the user's answer.

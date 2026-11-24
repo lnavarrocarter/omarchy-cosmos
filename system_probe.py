@@ -10,6 +10,7 @@ installed, for project names to show as moons. Only the names, bounded and
 cleaned, are kept. Nothing is written anywhere.
 """
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -21,7 +22,9 @@ PROC = Path('/proc')
 SYS_DRM = Path('/sys/class/drm')
 WORKBENCH_PROBE = Path.home() / '.config' / 'omarchy' / 'plugins' / 'local.workbench' / 'probe.py'
 MAX_PROJECTS = 12
-NAME = re.compile(r'[^\w .+-]', re.UNICODE)
+# Markup and control characters go; other punctuation stays ("Aldea · juego").
+NAME = re.compile(r'[\x00-\x1f\x7f\u200e\u200f\u202a-\u202e\u2066-\u2069<>&"\'`=]')
+FOLDER = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,79}')
 
 
 def clamp(v):
@@ -104,7 +107,12 @@ def projects(probe=WORKBENCH_PROBE):
         if isinstance(name, str):
             name = NAME.sub('', name).strip()[:40]
             if name:
-                names.append({'name': name})
+                entry = {'name': name}
+                # The folder name is the project's identity; the path never leaves.
+                folder = os.path.basename(str(p.get('path') or '').rstrip('/'))
+                if FOLDER.fullmatch(folder):
+                    entry['id'] = folder
+                names.append(entry)
     return names
 
 

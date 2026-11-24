@@ -27,6 +27,8 @@
   "pauseOnFullscreen": true,
   "seed": 1987,
   "fleet": false,
+  "memoryScene": false,
+  "memorySeconds": 15,
   "hub": false,
   "fleetSeconds": 10,
   "interactiveSeconds": 120,

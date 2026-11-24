@@ -53,9 +53,17 @@ class SystemProbeTest(unittest.TestCase):
                          % json.dumps([{'name': n, 'path': '/secret'} for n in names]))
         out = sp.projects(probe)
         self.assertEqual(len(out), sp.MAX_PROJECTS)
-        self.assertEqual(out[0], {'name': 'img srcxKua'})
+        self.assertEqual(out[0], {'name': 'img srcxKua', 'id': 'secret'})
         self.assertEqual(len(out[1]['name']), 40)
         self.assertNotIn('/secret', json.dumps(out))
+
+    def test_project_names_keep_punctuation_and_folder_id(self):
+        probe = self.root / 'probe.py'
+        rows = [{'name': 'Aldea · juego\u202e', 'path': '/home/u/Local/project/aldea-juego'},
+                {'name': 'Sin carpeta', 'path': '/home/u/Local/project/../x y'}]
+        probe.write_text('import json\nprint(json.dumps({"projects": %s}))\n' % json.dumps(rows))
+        self.assertEqual(sp.projects(probe), [{'name': 'Aldea · juego', 'id': 'aldea-juego'},
+                                              {'name': 'Sin carpeta'}])
 
     def test_snapshot_shape(self):
         with mock.patch.object(sp, 'cpu', return_value=10.0), mock.patch.object(sp, 'ram', return_value=20.0), \
