@@ -35,6 +35,7 @@ class MemoryProbeTest(unittest.TestCase):
         self.doc('workbench-hub', 'ORQUESTADOR.md')  # no [agent] prefix: not a document of the memory
         self.helpers(usage={'models': [
             {'agent': 'claude', 'model': 'claude-opus-5-5', 'tokens': 900},
+            {'agent': 'claude', 'model': 'hub', 'tokens': 5000},  # Hub tasks' placeholder
             {'agent': 'codex', 'model': 'gpt-6.2-sol', 'tokens': 50},
             {'agent': 'local', 'model': 'qwen3:4b', 'tokens': 10},
             {'agent': 'local', 'model': 'qwen3:8b', 'tokens': 90}]},

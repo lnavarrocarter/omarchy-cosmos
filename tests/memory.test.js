@@ -102,3 +102,42 @@ test("the planet changes with its population", () => {
   assert.ok(Memory.planetLevel({ docs: 34, gb: 65 }) > Memory.planetLevel({ docs: 4, gb: 1 }))
   assert.equal(Memory.planetLevel({ docs: 100000, gb: 100000 }), 5)
 })
+
+test("python and javascript no longer share a yellow", () => {
+  assert.notEqual(Memory.tint("python", "active"), Memory.tint("javascript", "active"))
+})
+
+test("a city's life grows with documents and work, and fades when paused", () => {
+  const base = { docs: 1, status: "active" }
+  assert.ok(Memory.cityLife({ docs: 8, status: "active" }) > Memory.cityLife(base))
+  assert.ok(Memory.cityLife({ ...base, working: true }) > Memory.cityLife(base))
+  assert.ok(Memory.cityLife({ ...base, status: "paused" }) < Memory.cityLife(base))
+  assert.ok(Memory.cityLife({ docs: 99, working: true, status: "active" }) <= 1)
+  assert.equal(Memory.cityLife(null), 0)
+})
+
+test("labels of nearby cities never overlap", () => {
+  const items = [
+    { x: 0, y: 0, extent: 10, w: 90, h: 12, rank: 0 },
+    { x: 20, y: 10, extent: 10, w: 90, h: 12, rank: 1 },
+    { x: 10, y: 30, extent: 10, w: 90, h: 12, rank: 2 }
+  ]
+  const spots = Memory.labelSpots(items)
+  const rects = spots.map((s, i) => ({ x: items[i].x + s.dx, y: items[i].y + s.dy, w: 90, h: 12 }))
+  for (let i = 0; i < rects.length; i++)
+    for (let j = i + 1; j < rects.length; j++) {
+      const a = rects[i], b = rects[j]
+      assert.ok(!(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h), `labels ${i} and ${j} overlap`)
+    }
+  // The most important city keeps the spot below it.
+  assert.deepEqual(spots[0], { dx: -45, dy: 11 })
+})
+
+test("sizes read like people write them", () => {
+  assert.equal(Memory.sizeText(0), "< 1 MB")
+  assert.equal(Memory.sizeText(0.038), "39 MB")
+  assert.equal(Memory.sizeText(3.213, ","), "3,2 GB")
+  assert.equal(Memory.sizeText(72.15), "72 GB")
+  assert.equal(Memory.languageName("cpp"), "C++")
+  assert.equal(Memory.languageName("zig"), "zig")
+})

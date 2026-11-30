@@ -61,3 +61,31 @@ test("next o'clock and its label", () => {
   assert.strictEqual(D.hourLabel(new Date(2026, 10, 11, 9, 0, 0)), "09:00")
   assert.strictEqual(D.msToNextHour(new Date(2026, 10, 11, 23, 0, 0)), 3600000)
 })
+
+test("the planet is lit from where the sun is, dimly by the moon at night", () => {
+  // A planet on the left of a 6000 px world; the sun to its right, high up.
+  const noon = D.planetLight({ kind: "sun", u: 0.5, x: 0.5, y: 0.16 }, 900, 540, 6000, 1080, 0)
+  assert.ok(noon.dir[0] > 0.5, "lit from the right")
+  assert.strictEqual(noon.level, 1)
+  assert.strictEqual(noon.warm, 0)
+  const dawn = D.planetLight({ kind: "sun", u: 0.02, x: 0.03, y: 0.85 }, 900, 540, 6000, 1080, 0)
+  assert.ok(dawn.dir[0] < 0, "lit from the left in the morning")
+  assert.ok(dawn.warm > 0.5 && dawn.level < 1)
+  const fullMoon = D.planetLight({ kind: "moon", u: 0.5, x: 0.5, y: 0.16 }, 900, 540, 6000, 1080, 0.5)
+  const newMoon = D.planetLight({ kind: "moon", u: 0.5, x: 0.5, y: 0.16 }, 900, 540, 6000, 1080, 0)
+  assert.ok(fullMoon.level > newMoon.level && fullMoon.level < 0.5)
+  assert.strictEqual(D.planetLight(null, 0, 0, 1, 1, 0), null)
+  const n = noon.dir
+  assert.ok(Math.abs(Math.hypot(n[0], n[1], n[2]) - 1) < 1e-9)
+})
+
+test("light on the sphere: bright towards the light, dark on the far side", () => {
+  const light = D.planetLight({ kind: "sun", u: 0.5, x: 0.9, y: 0.5 }, 100, 540, 6000, 1080, 0)
+  assert.ok(D.lightAt(80, 0, 100, light) > 0.6)
+  assert.strictEqual(D.lightAt(-90, 0, 100, light), 0)
+  assert.strictEqual(D.lightAt(120, 0, 100, light), -1)
+  assert.strictEqual(D.lightAt(0, 0, 100, null), 1)
+  // The key changes only when the light changes enough to redraw.
+  const near = D.planetLight({ kind: "sun", u: 0.5, x: 0.9001, y: 0.5 }, 100, 540, 6000, 1080, 0)
+  assert.strictEqual(near.key, light.key)
+})

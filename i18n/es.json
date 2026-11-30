@@ -157,5 +157,18 @@
   "studio.place.castaway": "Tu mini planeta",
   "studio.place.station": "Estación",
   "studio.hero": "Protagonista",
-  "studio.hint.hero": "El lugar que se ve grande cuando faltan pantallas."
+  "studio.hint.hero": "El lugar que se ve grande cuando faltan pantallas.",
+  "city.size": "%1 en disco",
+  "city.docs": {
+    "one": "%1 documento",
+    "other": "%1 documentos"
+  },
+  "city.working": "Alguien trabaja aquí ahora",
+  "decimal": ",",
+  "status.active": "activo",
+  "status.paused": "en pausa",
+  "status.idea": "idea",
+  "status.archived": "archivado",
+  "form.moon": "luna",
+  "form.satellite": "satélite"
 }

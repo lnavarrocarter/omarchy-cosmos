@@ -312,7 +312,8 @@ def snapshot(now=None, ollama_unit=None, use_hub=True, hub_client=None):
         'codex': {'tokens': 900, 'prompts': 1, 'last_activity': None, 'busy': True, 'limit_used': 54.0},
         'copilot': {'tokens': 300, 'prompts': 2, 'last_activity': now - 5, 'busy': False, 'premium_requests': 2.0},
         'local': {'tokens': 600, 'prompts': 7, 'last_activity': now - 1, 'busy': True}},
-        'models': [{'agent': 'local', 'model': 'qwen2.5vl:7b', 'tokens': 600}],
+        'models': [{'agent': 'local', 'model': 'qwen2.5vl:7b', 'tokens': 600},
+                   {'agent': 'codex', 'model': 'hub', 'tokens': 900}],
         'events': [{'agent': 'local', 'at': now - 1, 'tokens': 50}, {'agent': 'local', 'at': now - 9999, 'tokens': 1}]}
 '''
 

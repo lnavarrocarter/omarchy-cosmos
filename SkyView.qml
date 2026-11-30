@@ -330,6 +330,8 @@ Item {
         }
         readonly property real bx: { view.sim.frame; return body ? view.localX(body.x) : 0 }
         readonly property real by: { view.sim.frame; return body ? body.y : 0 }
+        // Moons and their names stay above the drifting rocks.
+        z: kind === "moon" ? 1 : 0
         visible: !!body && body.active !== false && bx > view.offX - 200 && bx < view.offX + view.width + 200
 
         PixelSprite {
@@ -353,7 +355,10 @@ Item {
           textFormat: Text.PlainText
           font.family: "monospace"; font.pixelSize: 11
           color: bodyItem.body && bodyItem.body.tint ? bodyItem.body.tint : "#c9d4ff"
-          opacity: 0.6
+          style: Text.Outline
+          styleColor: "#0b0d1c"
+          opacity: hits.hoverCityId && view.sim.memoryData && bodyItem.body.aliases
+                   && bodyItem.body.aliases.indexOf(hits.hoverCityId) >= 0 ? 1 : 0.75
           text: bodyItem.body && bodyItem.body.label ? bodyItem.body.label : ""
         }
 
@@ -387,7 +392,7 @@ Item {
 
     // Ships fly above the drifting rocks.
     // The memory scene sits on top of the real planet, moons and fleet.
-    MemoryView { sim: view.sim; viewRef: view }
+    MemoryView { sim: view.sim; viewRef: view; hoverId: hits.hoverCityId }
     FleetView { sim: view.sim; viewRef: view; strings: strings }
     EpisodeView { sim: view.sim; viewRef: view }
     RocketView { sim: view.sim; viewRef: view }

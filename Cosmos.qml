@@ -285,7 +285,7 @@ Item {
     var shipColor = function(a) { return look.ships[a] || Fleet.COLORS[a] }
     var lay = Looks.HOME_LAYOUT[look.home] || Looks.HOME_LAYOUT.island
     var sp = ({
-      planet: Sprites.planet(80, 0, look.planet),
+      planet: Sprites.planet(80, 0, look.planet, planetLight, !!cfg.memoryScene),
       home: Sprites.home(look.home, 4),
       decoLeft: Sprites.decor(lay.left),
       decoRight: Sprites.decor(lay.right),
@@ -436,7 +436,7 @@ Item {
         var look = entries[k].look
         body.form = look ? look.form : "moon"
         body.tint = look ? look.tint : ""
-        body.art = look && look.form === "moon" ? Sprites.moon(look.seed, look.R, look.tint) : null
+        body.art = look && look.form === "moon" ? Sprites.moon(look.seed, look.R, look.tint, planetLight) : null
         moons.push(body)
       }
     }
@@ -973,6 +973,9 @@ Item {
   // Sun by day, moon by night across the panorama; a rocket every hour.
   property var skyBody: null
   property int clockVersion: 0
+  // The hour's light on the planet (daycycle.js planetLight); null keeps the fixed light.
+  property var planetLight: null
+  property string lightKey: ""
   property string moonDay: ""
   property real rocketStart: -1000
   property string rocketLabel: ""
@@ -981,6 +984,7 @@ Item {
     var now = new Date()
     var minutes = Day.minutesOf(now)
     skyBody = Day.skyBody(minutes, Day.parseClock(cfg.sunrise, 395), Day.parseClock(cfg.sunset, 1240))
+    relight(now)
     var day = now.toDateString()
     if (day !== moonDay && sprites.planet) {
       moonDay = day
@@ -989,6 +993,28 @@ Item {
       sprites = sp
     }
     clockVersion++
+  }
+
+  // Day and night on the planet: light it from where the sun (or the moon) is
+  // now. The planet and the project moons are redrawn only when the light has
+  // moved enough (planetLight's key).
+  function relight(now) {
+    var p = null
+    for (var i = 0; i < attractors.length; i++)
+      if (attractors[i].kind === "planet" && (!p || (attractors[i].scale || 1) > (p.scale || 1))) p = attractors[i]
+    var light = cfg.dayCycle && p && skyBody
+      ? Day.planetLight(skyBody, p.x, p.y, world.width, world.height, Day.moonPhase(now)) : null
+    var key = light ? light.key : ""
+    if (key === lightKey) return
+    lightKey = key
+    planetLight = light
+    if (sprites.planet) {
+      var sp = Object.assign({}, sprites)
+      sp.planet = Sprites.planet(80, 0, look.planet, light, !!cfg.memoryScene)
+      sprites = sp
+    }
+    moonKeys = ""
+    syncMoons()
   }
 
   function launchRocket(label) {
@@ -1077,7 +1103,7 @@ Item {
       WlrLayershell.layer: WlrLayer.Bottom
       WlrLayershell.namespace: "cosmos"
       WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-      // Click-through except over the ships, hangars, billboard, moons and island.
+      // Click-through except over the ships, hangars, billboard, moons, island and cities.
       mask: Region {
         Region { item: sky.hitItem(0) }
         Region { item: sky.hitItem(1) }
@@ -1108,6 +1134,26 @@ Item {
         Region { item: sky.hitItem(26) }
         Region { item: sky.hitItem(27) }
         Region { item: sky.hitItem(28) }
+        Region { item: sky.hitItem(29) }
+        Region { item: sky.hitItem(30) }
+        Region { item: sky.hitItem(31) }
+        Region { item: sky.hitItem(32) }
+        Region { item: sky.hitItem(33) }
+        Region { item: sky.hitItem(34) }
+        Region { item: sky.hitItem(35) }
+        Region { item: sky.hitItem(36) }
+        Region { item: sky.hitItem(37) }
+        Region { item: sky.hitItem(38) }
+        Region { item: sky.hitItem(39) }
+        Region { item: sky.hitItem(40) }
+        Region { item: sky.hitItem(41) }
+        Region { item: sky.hitItem(42) }
+        Region { item: sky.hitItem(43) }
+        Region { item: sky.hitItem(44) }
+        Region { item: sky.hitItem(45) }
+        Region { item: sky.hitItem(46) }
+        Region { item: sky.hitItem(47) }
+        Region { item: sky.hitItem(48) }
       }
 
       readonly property var hyprMonitor: Hyprland.monitorFor(modelData)

@@ -107,11 +107,13 @@ var LIGHT = (function() {
   return [l[0] / n, l[1] / n, l[2] / n]
 })()
 
-function shadeSphere(dx, dy, R) {
+// L: where the light comes from (unit vector); the fixed top-left light by default.
+function shadeSphere(dx, dy, R, L) {
+  L = L || LIGHT
   var d2 = (dx * dx + dy * dy) / (R * R)
   if (d2 > 1) return -1
   var nz = Math.sqrt(1 - d2)
-  return Math.max(0, (dx / R) * LIGHT[0] + (dy / R) * LIGHT[1] + nz * LIGHT[2])
+  return Math.max(0, (dx / R) * L[0] + (dy / R) * L[1] + nz * L[2])
 }
 
 // ---------------------------------------------------------------- characters
@@ -339,7 +341,9 @@ function rock(seed, R) {
   return s
 }
 
-function moon(seed, R, tint) {
+// light (daycycle.js planetLight): the hour's sun or moon; fixed light without it.
+function moon(seed, R, tint, light) {
+  var L = light ? light.dir : LIGHT, level = light ? light.level : 1
   var size = R * 2 + 2
   var s = blank(size, size)
   var c = size / 2
@@ -347,10 +351,10 @@ function moon(seed, R, tint) {
   var dark = mix(base, [20, 20, 40], 0.6)
   for (var y = 0; y < size; y++) {
     for (var x = 0; x < size; x++) {
-      var l = shadeSphere(x + 0.5 - c, y + 0.5 - c, R)
+      var l = shadeSphere(x + 0.5 - c, y + 0.5 - c, R, L)
       if (l < 0) continue
       var crater = hash(seed + Math.floor(x / 2) * 7 + Math.floor(y / 2) * 13) > 0.86 ? 0.6 : 1
-      put(s, x, y, mix(dark, base, dither(l * crater, x, y, 4)))
+      put(s, x, y, mix(dark, base, dither(l * crater * level, x, y, 4)))
     }
   }
   return s
@@ -493,8 +497,13 @@ function turret() { return fromRows([".R.", "KnK", "nGn"]) }
 
 // spec (looks.js planet()): style, colors, rings, ringColors, spot, rim,
 // seed. Without one, the classic ringed giant.
-function planet(R, bandShift, spec) {
+// light (daycycle.js planetLight): the hour's sun or moon. Without it, the
+// fixed top-left light of full day. quiet: no city lights of its own (the
+// memory scene draws the real ones).
+function planet(R, bandShift, spec, light, quiet) {
   spec = spec || {}
+  var L = light ? light.dir : LIGHT, level = light ? light.level : 1, warm = light ? light.warm : 0
+  var dusk = [255, 128, 72]
   var style = spec.style || "bands"
   var hasRings = spec.rings === undefined ? true : !!spec.rings
   var techRing = style === "tech"
@@ -520,7 +529,7 @@ function planet(R, bandShift, spec) {
       var inRing = hasRings && er > R * ringInner && er < R * ringOuter
       var gap = techRing ? techRingGap(rx, ry / tilt, er / R) : Math.abs(er - R * 1.55) < R * 0.035
       var front = ry > 0
-      var l = shadeSphere(dx, dy, R)
+      var l = shadeSphere(dx, dy, R, L)
       var sphere = l >= 0
       if (sphere && !(inRing && front && !gap)) {
         var lat = dy / R
@@ -577,7 +586,7 @@ function planet(R, bandShift, spec) {
           var crack = Math.abs(fbm(nx * 1.3 + 5, ny * 1.3, seed + 9) - 0.5)
           var breaking = fbm(nx * 0.8 + 2, ny * 0.8, seed + 21) > 0.5
           if (breaking && crack < 0.016) { col = cols[4] || cols[1]; glow = crack < 0.007 ? 1 : 0.7 }
-          else if (!isSea && l < 0.42 && (seam || hash(plateU * 7 + plateV * 3 + seed) > 0.8)
+          else if (!quiet && !isSea && l < 0.42 && (seam || hash(plateU * 7 + plateV * 3 + seed) > 0.8)
                    && hash(x * 7 + y * 13 + seed) > (seam ? 0.35 : 0.7)) {
             col = cols[5] || cols[0]; glow = 0.95
           }
@@ -587,16 +596,21 @@ function planet(R, bandShift, spec) {
           col = cols[f % cols.length]
           if (hash(Math.floor(nx * 9) * 13 + Math.floor(ny * 9) * 7 + seed) > 0.985) { col = cols[cols.length - 1]; glow = 0.7 }
         }
-        var lv = dither(Math.pow(l, 0.8), x, y, 5)
-        put(s, x, y, glow ? mix(mix(night, col, 0.18 + 0.82 * lv), col, glow) : mix(night, col, 0.18 + 0.82 * lv))
+        // Sunrise and sunset paint the edge of the day orange.
+        if (warm > 0 && l > 0 && l < 0.5) col = mix(col, dusk, warm * 0.55 * (1 - l / 0.5))
+        var lv = dither(Math.pow(l, 0.8) * level, x, y, 5)
+        // Under the moon the whole planet sinks into the night; glowing
+        // fissures and city lights keep their light.
+        var shade = (0.12 + 0.88 * lv) * (0.3 + 0.7 * level)
+        put(s, x, y, glow ? mix(mix(night, col, shade), col, glow) : mix(night, col, shade))
         continue
       }
       if (inRing && !gap) {
         var rc = techRing ? techRingColor(rx, ry / tilt, er / R, ringCols, seed)
           : ringCols[Math.floor(er / (R * 0.09)) % ringCols.length]
         // The planet's shadow falls on the far ring behind it.
-        var shadow = !front && dx > 0 && Math.abs(dy) < R * 0.9 ? 0.45 : 1
-        put(s, x, y, mix([20, 16, 30], rc, dither(0.85 * shadow, x, y, 4)), 230)
+        var shadow = !front && dx * L[0] < 0 && Math.abs(dy) < R * 0.9 ? 0.45 : 1
+        put(s, x, y, mix([20, 16, 30], rc, dither(0.85 * shadow * (0.3 + 0.7 * level), x, y, 4)), 230)
         continue
       }
       var d = Math.sqrt(dx * dx + dy * dy)

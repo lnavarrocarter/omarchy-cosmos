@@ -426,7 +426,8 @@ def usage_agents(module, now, hub_client, use_hub, ollama_unit):
         if not isinstance(row, dict) or row.get('agent') not in AGENTS or not isinstance(row.get('model'), str):
             continue
         model = re.sub(r'[\x00-\x1f\x7f]', '', row['model']).strip()[:40]
-        if model:
+        # usage.py books Hub tasks under the placeholder model 'hub': no real passenger.
+        if model and model != 'hub':
             agents[row['agent']].setdefault('models', []).append(
                 {'model': model, 'tokens': clamp_int(row.get('tokens', 0), MAX_TOKENS * 1000)})
     for entry in agents.values():

@@ -269,7 +269,8 @@ def crew(usage):
         if not isinstance(row, dict) or row.get('agent') not in ENGINES:
             continue
         model = clean(row.get('model'), 40)
-        if model:
+        # usage.py books Hub tasks under the placeholder model 'hub': no real passenger.
+        if model and model != 'hub':
             out.setdefault(row['agent'], []).append({'model': model, 'tokens': int(row.get('tokens') or 0)})
     return {agent: sorted(rows, key=lambda r: -r['tokens'])[:MAX_CREW] for agent, rows in out.items()}
 

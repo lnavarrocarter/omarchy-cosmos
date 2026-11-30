@@ -134,7 +134,7 @@ function moonFor(project, moons) {
 // --------------------------------------------------------------- orbit
 
 var LANGUAGE_TINTS = {
-  go: "#7fd8ff", rust: "#ff9a5c", python: "#ffd65a", typescript: "#6fa8ff", javascript: "#f0e070",
+  go: "#7fd8ff", rust: "#ff9a5c", python: "#3cc9a8", typescript: "#6fa8ff", javascript: "#f0e070",
   qml: "#7dffb0", csharp: "#b48cff", c: "#a9b8c9", cpp: "#8fb3ff", java: "#ffb07a", kotlin: "#c792ff",
   php: "#9aa3ff", ruby: "#ff6b6b", swift: "#ff8f5a", shell: "#b9e88f", lua: "#8f9bff", web: "#ff8fc7",
   blender: "#ffb35c", docs: "#d9dce8", data: "#b9c3d9"
@@ -148,6 +148,28 @@ function mix(a, b, t) {
     out += (v < 16 ? "0" : "") + v.toString(16)
   }
   return out
+}
+
+var LANGUAGE_NAMES = {
+  go: "Go", rust: "Rust", python: "Python", typescript: "TypeScript", javascript: "JavaScript", qml: "QML",
+  csharp: "C#", c: "C", cpp: "C++", java: "Java", kotlin: "Kotlin", php: "PHP", ruby: "Ruby", swift: "Swift",
+  shell: "Shell", lua: "Lua", web: "Web", blender: "Blender", docs: "Docs", data: "Data"
+}
+
+function languageName(language) {
+  return LANGUAGE_NAMES[language] || String(language || "data")
+}
+
+// Size on disk for people: "38 MB", "1.4 GB", "72 GB" (decimal is the
+// locale's separator).
+function sizeText(gb, decimal) {
+  var mb = (gb || 0) * 1024
+  var text
+  if (mb < 1) text = "< 1 MB"
+  else if (mb < 1000) text = Math.round(mb) + " MB"
+  else if (gb < 10) text = gb.toFixed(1) + " GB"
+  else text = Math.round(gb) + " GB"
+  return decimal && decimal !== "." ? text.replace(".", decimal) : text
 }
 
 // A project's colour: its main language, faded by its configuration.
@@ -208,7 +230,53 @@ function citySlot(index, count, R) {
 // A city's radius in pixels: logarithmic in GB, so 40 GB does not swallow
 // a project of a few megabytes.
 function cityExtent(gb) {
-  return 5 + 4 * Math.log(1 + (gb || 0) * 100) / Math.LN10
+  return 8 + 5 * Math.log(1 + (gb || 0) * 100) / Math.LN10
+}
+
+// How alive a city is, 0..1: shared documents and someone working there light
+// it up at night; a paused or archived project keeps only a few lights.
+function cityLife(p) {
+  if (!p) return 0
+  var life = 0.2 + Math.min(0.5, (p.docs || 0) / 12) + (p.working ? 0.3 : 0)
+  if (p.status === "paused") life *= 0.45
+  else if (p.status === "archived") life *= 0.15
+  return Math.max(0, Math.min(1, life))
+}
+
+// Where each city's name goes so names never overlap: below the city, else
+// above, right or left. items: {x, y, extent, w, h, rank} (rank: lower goes
+// first and gets the best spot). Returns {dx, dy} per item, the label's top
+// left relative to its city.
+function labelSpots(items) {
+  var placed = [], out = new Array(items.length)
+  var order = items.map(function(_, i) { return i }).sort(function(a, b) {
+    return (items[a].rank || 0) - (items[b].rank || 0) || a - b
+  })
+  function free(r) {
+    for (var i = 0; i < placed.length; i++) {
+      var q = placed[i]
+      if (r.x < q.x + q.w + 2 && q.x < r.x + r.w + 2 && r.y < q.y + q.h && q.y < r.y + r.h) return false
+    }
+    return true
+  }
+  order.forEach(function(i) {
+    var it = items[i], e = it.extent || 0, w = it.w || 0, h = it.h || 12
+    var tries = [
+      { dx: -w / 2, dy: e * 0.7 + 4 },
+      { dx: -w / 2, dy: -e * 0.7 - 16 - h },
+      { dx: e + 5, dy: -h / 2 },
+      { dx: -e - 5 - w, dy: -h / 2 },
+      { dx: -w / 2, dy: e * 0.7 + 6 + h }
+    ]
+    var pick = tries[0]
+    for (var k = 0; k < tries.length; k++) {
+      var r = { x: it.x + tries[k].dx, y: it.y + tries[k].dy, w: w, h: h }
+      if (free(r)) { pick = tries[k]; break }
+    }
+    placed.push({ x: it.x + pick.dx, y: it.y + pick.dy, w: w, h: h })
+    out[i] = { dx: Math.round(pick.dx), dy: Math.round(pick.dy) }
+  })
+  return out
 }
 
 // How far the planet has changed, 0..5: more documents and more data, more
@@ -223,5 +291,6 @@ function planetLevel(planet) {
 if (typeof module !== "undefined") module.exports = {
   snapshot: snapshot, flight: flight, point: point, hash: hash, projectForAlias: projectForAlias,
   moonPlan: moonPlan, moonFor: moonFor, tint: tint, moonLook: moonLook, memoryMoonPlan: memoryMoonPlan,
-  cities: cities, citySlot: citySlot, cityExtent: cityExtent, planetLevel: planetLevel
+  cities: cities, citySlot: citySlot, cityExtent: cityExtent, planetLevel: planetLevel,
+  cityLife: cityLife, labelSpots: labelSpots, sizeText: sizeText, languageName: languageName
 }

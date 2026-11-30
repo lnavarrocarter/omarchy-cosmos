@@ -157,5 +157,18 @@
   "studio.place.castaway": "Your little world",
   "studio.place.station": "Station",
   "studio.hero": "Hero",
-  "studio.hint.hero": "The place shown big when screens are short."
+  "studio.hint.hero": "The place shown big when screens are short.",
+  "city.size": "%1 on disk",
+  "city.docs": {
+    "one": "%1 document",
+    "other": "%1 documents"
+  },
+  "city.working": "Someone is working here now",
+  "decimal": ".",
+  "status.active": "active",
+  "status.paused": "paused",
+  "status.idea": "idea",
+  "status.archived": "archived",
+  "form.moon": "moon",
+  "form.satellite": "satellite"
 }

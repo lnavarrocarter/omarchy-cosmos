@@ -1,11 +1,13 @@
 import QtQuick
 import "looks.js" as Looks
 import "fleet.js" as Fleet
+import "memory.js" as Memory
 
 // Clickable, hoverable spots over the scene, in this screen's coordinates:
 // hangars 0-3, billboard 4, ships 5-8, moons 9-16, the castaway island 17,
 // and on it the dog 18, the cat 19 and the astronaut 20, then drifting rocks
-// 21-28 you can drag and throw (declared last, so on top).
+// 21-28 you can drag and throw, and the memory scene's cities on the planet
+// 29-48.
 Item {
   id: layer
 
@@ -16,7 +18,54 @@ Item {
   property int hoverSlot: -1
 
   function hitItem(i) { return [h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19, h20,
-    h21, h22, h23, h24, h25, h26, h27, h28][i] || null }
+    h21, h22, h23, h24, h25, h26, h27, h28, h29, h30, h31, h32, h33, h34, h35, h36, h37, h38, h39, h40, h41, h42, h43,
+    h44, h45, h46, h47, h48][i] || null }
+
+  // ---------------------------------------------------- memory scene cities
+  readonly property int firstCity: 29
+  readonly property int maxCities: 20
+  readonly property var cityList: sim && sim.cfg.memoryScene && sim.memoryData ? Memory.cities(sim.memoryData.projects) : []
+  readonly property var planetAnchor: sim ? sim.attractors.find(function(b) { return b.kind === "planet" }) || null : null
+
+  // The project under the pointer: a city, or the moon of a project. The
+  // memory scene animates that city.
+  readonly property string hoverCityId: {
+    if (hoverSlot >= firstCity && hoverSlot < firstCity + maxCities) {
+      var c = cityList[hoverSlot - firstCity]
+      return c ? c.id : ""
+    }
+    if (hoverSlot >= 9 && hoverSlot <= 16) {
+      var p = projectOfMoon(moonAt(hoverSlot - 9))
+      return p ? p.id : ""
+    }
+    return ""
+  }
+
+  function moonAt(k) {
+    var n = 0
+    for (var i = 0; i < sim.bodies.length; i++) {
+      var b = sim.bodies[i]
+      if (b.kind !== "moon" || !b.label) continue
+      if (n++ === k) return b
+    }
+    return null
+  }
+
+  function projectOfMoon(body) {
+    if (!body || !sim.memoryData) return null
+    var keys = body.aliases || []
+    return sim.memoryData.projects.find(function(p) { return keys.indexOf(p.id) >= 0 }) || null
+  }
+
+  // Size, documents, language, state: what the memory knows of a project.
+  function projectLines(p) {
+    var lines = [strings.t("city.size").arg(Memory.sizeText(p.gb, strings.t("decimal")))
+                   + " · " + strings.tn("city.docs", p.docs).arg(p.docs),
+                 Memory.languageName(p.language) + " · " + strings.t("status." + p.status)
+                   + " · " + strings.t("form." + p.form)]
+    if (p.working) lines.push(strings.t("city.working"))
+    return lines
+  }
 
   function setHover(slot, on) {
     if (on) hoverSlot = slot
@@ -152,21 +201,28 @@ Item {
         lines: [strings.t(sim.episode ? "island.busy" : "island.click")]
       })
     }
-    var k = slot - 9, n = 0
-    for (var i = 0; i < sim.bodies.length; i++) {
-      var b = sim.bodies[i]
-      if (b.kind !== "moon" || !b.label) continue
-      if (n++ !== k) continue
-      var project = b.moonKind === "project"
-      return place(b.x - 28, b.y - 28, 56, 56, {
-        target: project ? "local.workbench" : "local.coordination",
-        title: b.label,
-        lines: [strings.t(project ? "moon.project" : "moon.workspace")]
-          .concat(sim.canOpen(project ? "local.workbench" : "local.coordination")
-            ? [strings.t(project ? "open.workbench" : "open.coordination")] : [])
+    if (slot >= firstCity && slot < firstCity + maxCities) {
+      var city = cityList[slot - firstCity]
+      var at = planetAnchor
+      if (!city || !at || !sim.cfg.memoryScene) return none
+      var spot = Memory.citySlot(slot - firstCity, cityList.length, at.radius || 250)
+      var e = Memory.cityExtent(city.gb)
+      return place(at.x + spot.x - e - 4, at.y + spot.y - e * 0.7 - 16, 2 * e + 8, e * 1.4 + 22, {
+        target: "local.workbench", title: city.name,
+        lines: projectLines(city).concat(sim.canOpen("local.workbench") ? [strings.t("open.workbench")] : [])
       })
     }
-    return none
+    var b = slot >= 9 && slot <= 16 ? moonAt(slot - 9) : null
+    if (!b) return none
+    var project = b.moonKind === "project"
+    var known = project ? projectOfMoon(b) : null
+    return place(b.x - 28, b.y - 28, 56, 56, {
+      target: project ? "local.workbench" : "local.coordination",
+      title: b.label,
+      lines: (known ? projectLines(known) : [strings.t(project ? "moon.project" : "moon.workspace")])
+        .concat(sim.canOpen(project ? "local.workbench" : "local.coordination")
+          ? [strings.t(project ? "open.workbench" : "open.coordination")] : [])
+    })
   }
 
   HitBox { id: h0; slot: 0; host: layer }
@@ -198,12 +254,41 @@ Item {
   HitBox { id: h26; slot: 26; host: layer }
   HitBox { id: h27; slot: 27; host: layer }
   HitBox { id: h28; slot: 28; host: layer }
+  HitBox { id: h29; slot: 29; host: layer }
+  HitBox { id: h30; slot: 30; host: layer }
+  HitBox { id: h31; slot: 31; host: layer }
+  HitBox { id: h32; slot: 32; host: layer }
+  HitBox { id: h33; slot: 33; host: layer }
+  HitBox { id: h34; slot: 34; host: layer }
+  HitBox { id: h35; slot: 35; host: layer }
+  HitBox { id: h36; slot: 36; host: layer }
+  HitBox { id: h37; slot: 37; host: layer }
+  HitBox { id: h38; slot: 38; host: layer }
+  HitBox { id: h39; slot: 39; host: layer }
+  HitBox { id: h40; slot: 40; host: layer }
+  HitBox { id: h41; slot: 41; host: layer }
+  HitBox { id: h42; slot: 42; host: layer }
+  HitBox { id: h43; slot: 43; host: layer }
+  HitBox { id: h44; slot: 44; host: layer }
+  HitBox { id: h45; slot: 45; host: layer }
+  HitBox { id: h46; slot: 46; host: layer }
+  HitBox { id: h47; slot: 47; host: layer }
+  HitBox { id: h48; slot: 48; host: layer }
 
   // Tooltip for whatever the pointer is over.
+  // It fades and grows in, and keeps what it said while it fades out.
   Rectangle {
     id: tip
-    readonly property var g: { layer.sim.frame; return layer.hoverSlot >= 0 ? layer.geomFor(layer.hoverSlot) : layer.none }
-    visible: layer.hoverSlot >= 0 && g.w > 0 && !layer.sim.heldRock
+    readonly property var live: { layer.sim.frame; return layer.hoverSlot >= 0 ? layer.geomFor(layer.hoverSlot) : layer.none }
+    readonly property bool on: layer.hoverSlot >= 0 && live.w > 0 && !layer.sim.heldRock
+    property var g: layer.none
+    onLiveChanged: if (live.w > 0) g = live
+    opacity: on ? 1 : 0
+    scale: on ? 1 : 0.9
+    transformOrigin: y < g.y ? Item.Bottom : Item.Top
+    Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+    Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack } }
+    visible: opacity > 0.01
     width: Math.max(titleText.implicitWidth, linesCol.implicitWidth) + 20
     height: titleText.implicitHeight + linesCol.implicitHeight + 18
     x: Math.max(4, Math.min(layer.width - width - 4, g.x + g.w / 2 - width / 2))

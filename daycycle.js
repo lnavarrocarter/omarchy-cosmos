@@ -58,6 +58,44 @@ function moonPhase(date) {
   return p < 0 ? p + 1 : p
 }
 
+// How the sun by day, or the moon by night, lights a planet at (px, py) in a
+// world W x H: dir is the unit vector the light comes from (x right, y down,
+// z out of the screen), level its strength 0..1 (the moon's grows with its
+// phase) and warm 0..1 near sunrise and sunset. Quantized, so the planet is
+// redrawn only when key changes. null without a sky body.
+function planetLight(body, px, py, W, H, phase) {
+  if (!body) return null
+  var a = Math.atan2(body.y * H - py, body.x * W - px)
+  var deg = Math.round(a * 180 / Math.PI / 6) * 6
+  a = deg * Math.PI / 180
+  var v = [Math.cos(a) * 0.95, Math.sin(a) * 0.95, 0.3]
+  var n = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+  var level, warm = 0
+  if (body.kind === "sun") {
+    var h = Math.sin(Math.PI * body.u)
+    level = 0.6 + 0.4 * Math.min(1, h * 3)
+    warm = h < 0.3 ? 1 - h / 0.3 : 0
+  } else {
+    var full = 1 - Math.abs((phase || 0) - 0.5) * 2
+    level = 0.2 + 0.2 * full
+  }
+  level = Math.round(level * 20) / 20
+  warm = Math.round(warm * 10) / 10
+  return { dir: [v[0] / n, v[1] / n, v[2] / n], level: level, warm: warm, kind: body.kind,
+           key: body.kind + ":" + deg + ":" + level + ":" + warm }
+}
+
+// Light on a sphere of radius R at (dx, dy) from its centre, 0 (dark) .. 1
+// (full sun); -1 off the sphere. Without a light, full day.
+function lightAt(dx, dy, R, light) {
+  var d2 = (dx * dx + dy * dy) / (R * R)
+  if (d2 > 1) return -1
+  if (!light) return 1
+  var L = light.dir
+  var l = (dx / R) * L[0] + (dy / R) * L[1] + Math.sqrt(1 - d2) * L[2]
+  return Math.max(0, l) * light.level
+}
+
 // Milliseconds until the next o'clock.
 function msToNextHour(date) {
   var next = new Date(date.getTime())
@@ -74,5 +112,6 @@ function hourLabel(date) {
 
 if (typeof module !== "undefined") {
   module.exports = { parseClock: parseClock, minutesOf: minutesOf, skyBody: skyBody, horizon: horizon,
-    moonPhase: moonPhase, msToNextHour: msToNextHour, hourLabel: hourLabel }
+    moonPhase: moonPhase, msToNextHour: msToNextHour, hourLabel: hourLabel,
+    planetLight: planetLight, lightAt: lightAt }
 }
