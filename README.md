@@ -222,6 +222,44 @@ Cosmos and Coordination show the same counts; it applies the same numbers-only r
 | `budgets` | daily token budget per agent, e.g. `{"claude": 5000000}` |
 | `projectMoons`, `maxMoons` | one moon per project, if the Workbench plugin (`local.workbench`) is installed |
 
+## What works without the Hub
+
+Cosmos stands on its own. A few extras read companion tools from the author's own setup; when they are missing the
+extra simply does not show, with no errors.
+
+| Part | Works out of the box | Needs |
+| --- | --- | --- |
+| Scene, island, station, episodes, rocks, warp, screensaver | yes | `python3` |
+| Day and night (the planet and moons are lit by the hour) | yes, on by default | nothing |
+| CPU, RAM and GPU weather | yes | `nvidia-smi` or an AMD GPU for GPU readings |
+| Agent fleet: ships patrol while you use a coding CLI | yes, with `"fleet": true` | the CLI's own local logs |
+| Fleet missions from Hub tasks, clicking a ship | no | the Coordination plugin (`local.coordination`) and `"hub": true` |
+| One moon per project (`projectMoons`) | no | the Workbench plugin (`local.workbench`) |
+| Memory scene (cities on the planet) | partly, with `"memoryScene": true` | a projects folder (`projectsRoot`); see below |
+
+## Optional: memory scene
+
+Off by default. With `"memoryScene": true`, each folder in `projectsRoot` (`~/Local/project` by default; set it to
+wherever you keep your repositories, e.g. `"~/code"`) becomes a city on the planet. If the folder is missing or empty,
+nothing changes.
+
+| On screen | What drives it |
+| --- | --- |
+| A project's city | Its size grows with the project's GB (log scale) and its colour comes from its main language. Hover it for the name, size and documents. Cities light up on the night side. |
+| Buildings | Each `agentes/[agent]*.md` file in the project (notes that coding agents leave for each other, e.g. `agentes/[claude]review.md`). Without that convention, cities have no buildings. |
+| Moons and satellites | Each project orbits as a moon (100 MB or more) or a satellite, closer the more active it is. A `.project.json` with `"status": "paused"` or `"archived"` dims it. |
+| Red beacon, passengers | Someone working on the project, and the models each agent used today. These need the Coordination plugin. |
+
+`memory_probe.py` builds the scene every `memorySeconds` (15 by default). Project sizes and languages are measured in a
+separate low-priority run at most every 30 minutes and cached in `~/.cache/cosmos/project-sizes.json`. The probe only
+reports names, relative paths, times and counts, never document text.
+
+| Key | Meaning |
+| --- | --- |
+| `memoryScene` | show project cities on the planet |
+| `projectsRoot` | the folder whose subfolders are your projects (`~` allowed) |
+| `memorySeconds` | how often to probe |
+
 ## Make your own episodes
 
 Episodes are data: each pack in `episodes/*.js` describes actors moving along keyframed paths, plus particles, shots,

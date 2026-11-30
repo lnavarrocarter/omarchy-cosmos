@@ -395,6 +395,7 @@ def main(argv=None):
     parser.add_argument('--measure', action='store_true', help='measure GB and languages now, then exit')
     parser.add_argument('--now', type=float, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    args.projects_root = args.projects_root.expanduser()
     if args.measure:
         measure(args.projects_root, args.sizes)
         return

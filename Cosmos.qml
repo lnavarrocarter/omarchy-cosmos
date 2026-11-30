@@ -50,6 +50,7 @@ Item {
     fleet: false,
     memoryScene: false,
     memorySeconds: 15,
+    projectsRoot: "~/Local/project",
     hub: false,
     fleetSeconds: 10,
     interactiveSeconds: 120,
@@ -826,6 +827,11 @@ Item {
     onTriggered: if (!weatherProc.running) weatherProc.running = true
   }
 
+  // Where the memory scene looks for projects ("~" is the home folder).
+  readonly property string projectsRoot: {
+    var r = String(cfg.projectsRoot || "").trim()
+    return r.charAt(0) === "~" ? Quickshell.env("HOME") + r.slice(1) : r
+  }
   property var memoryData: Memory.snapshot(null)
   property var memoryFlights: []
   property var memorySeen: Object.create(null)
@@ -838,6 +844,7 @@ Item {
     id: memoryProc
     command: ["python3", root.pluginPath("memory_probe.py")]
       .concat(root.cfg.hub ? [] : ["--no-hub"])
+      .concat(root.projectsRoot ? ["--projects-root", root.projectsRoot] : [])
     stdout: StdioCollector {
       onStreamFinished: root.applyMemory(text)
     }

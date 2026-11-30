@@ -237,7 +237,7 @@ def main():
     listing = commands.add_parser("list", help="list published sections and their IDs")
     listing.add_argument("--project")
     args = parser.parse_args()
-    args.projects_root = args.projects_root.resolve()
+    args.projects_root = args.projects_root.expanduser().resolve()
     try:
         if args.command == "list":
             for row in load_snapshot(args.snapshot)["memories"]:

@@ -257,8 +257,9 @@ Después de editar QML ejecuta `omarchy restart shell`: la recarga en caliente n
 ### Planetas de memoria
 
 Activa `"memoryScene": true` en la configuración de Cosmos. **El planeta de
-Cosmos es la memoria del Workbench**: cada proyecto de `~/Local/project`
-tiene una ciudad sobre él y la población total lo va transformando. La escena
+Cosmos es la memoria del Workbench**: cada proyecto de `projectsRoot`
+(`~/Local/project` por defecto; por ejemplo `"~/code"` si guardas ahí tus
+repositorios) tiene una ciudad sobre él y la población total lo va transformando. La escena
 se dibuja sobre la habitual; nada se oculta.
 
 | En la escena | Qué la mueve |
