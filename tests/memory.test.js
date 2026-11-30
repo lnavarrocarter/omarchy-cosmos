@@ -94,6 +94,16 @@ test("cities sit on the planet's disc and grow with data", () => {
     assert.ok(Math.hypot(p.x, p.y) <= 250 * 0.72 + 1e-9)
   }
   assert.ok(Memory.cityExtent(40) > Memory.cityExtent(1))
+  const many = Array.from({ length: 20 }, (_, i) => ({ id: "proyecto-" + i, gb: (i % 5) * 3 }))
+  const map = Memory.cityMap(many, 250)
+  for (let i = 0; i < many.length; i++) {
+    const e = Memory.cityExtent(many[i].gb)
+    assert.ok(Math.hypot(map[i].x, map[i].y) + e <= 250 * 0.74 + 1e-9, "inside the disc")
+    for (let j = 0; j < i; j++) {
+      const gap = Math.hypot(map[i].x - map[j].x, map[i].y - map[j].y) - e - Memory.cityExtent(many[j].gb)
+      assert.ok(gap > 0, "cities " + i + " and " + j + " do not overlap")
+    }
+  }
   assert.ok(Memory.cityExtent(40) < 4 * Memory.cityExtent(0.01))  // logarithmic: 4000x the data, about 3x the size
 })
 
@@ -129,8 +139,16 @@ test("labels of nearby cities never overlap", () => {
       const a = rects[i], b = rects[j]
       assert.ok(!(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h), `labels ${i} and ${j} overlap`)
     }
-  // The most important city keeps the spot below it.
-  assert.deepEqual(spots[0], { dx: -45, dy: 11 })
+  // No name covers another city.
+  for (let i = 0; i < rects.length; i++)
+    for (let j = 0; j < items.length; j++) {
+      if (i === j) continue
+      const a = rects[i], e = items[j].extent
+      const c = { x: items[j].x - e, y: items[j].y - e * 0.7, w: 2 * e, h: e * 1.4 }
+      assert.ok(!(a.x < c.x + c.w && c.x < a.x + a.w && a.y < c.y + c.h && c.y < a.y + a.h), `label ${i} covers city ${j}`)
+    }
+  // With room below, a city keeps its name there.
+  assert.deepEqual(Memory.labelSpots([{ x: 0, y: 0, extent: 10, w: 90, h: 12 }])[0], { dx: -45, dy: 11 })
 })
 
 test("sizes read like people write them", () => {
@@ -140,4 +158,15 @@ test("sizes read like people write them", () => {
   assert.equal(Memory.sizeText(72.15), "72 GB")
   assert.equal(Memory.languageName("cpp"), "C++")
   assert.equal(Memory.languageName("zig"), "zig")
+})
+
+test("the city map is fixed: a city keeps its spot as projects come and go", () => {
+  const base = ["asturion", "kua-dev", "microdrama", "omarchy-cosmos", "workbench-hub"].map((id) => ({ id, gb: 0.5 }))
+  const before = Memory.cityMap(base, 250)
+  const more = base.concat([{ id: "zz-nuevo", gb: 2 }])
+  const after = Memory.cityMap(more, 250)
+  for (let i = 0; i < base.length; i++) assert.deepEqual(after[i], before[i], base[i].id + " did not move")
+  const fewer = base.filter((p) => p.id !== "kua-dev")
+  const left = Memory.cityMap(fewer, 250)
+  for (const p of fewer) assert.deepEqual(left[fewer.indexOf(p)], before[base.indexOf(p)], p.id + " did not move")
 })

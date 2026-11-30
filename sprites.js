@@ -499,11 +499,27 @@ function turret() { return fromRows([".R.", "KnK", "nGn"]) }
 // seed. Without one, the classic ringed giant.
 // light (daycycle.js planetLight): the hour's sun or moon. Without it, the
 // fixed top-left light of full day. quiet: no city lights of its own (the
-// memory scene draws the real ones).
-function planet(R, bandShift, spec, light, quiet) {
+// memory scene draws the real ones). spin: how far the planet has turned, in
+// radians of longitude (0 is the classic face).
+function planet(R, bandShift, spec, light, quiet, spin) {
+  return planetFrame(planetRig(R, spec, light, quiet, bandShift), spin || 0)
+}
+
+var PLANET_COLORS = ["#d98e5a", "#f1d3a1", "#b5653f", "#e8b980", "#8c4a3a", "#f0c48c"]
+
+// The longitude wrapped to -PI..PI, for features that come back round.
+function wrapLon(lon) {
+  var t = (lon + Math.PI) % (Math.PI * 2)
+  return (t < 0 ? t + Math.PI * 2 : t) - Math.PI
+}
+
+// What does not move while the planet turns: the rings, the rim and, for
+// every pixel of the disc, its longitude and its light. planetFrame() lays
+// the surface under it. Columns of surface are cached on the rig, so a small
+// turn only computes the new strip.
+function planetRig(R, spec, light, quiet, bandShift) {
   spec = spec || {}
   var L = light ? light.dir : LIGHT, level = light ? light.level : 1, warm = light ? light.warm : 0
-  var dusk = [255, 128, 72]
   var style = spec.style || "bands"
   var hasRings = spec.rings === undefined ? true : !!spec.rings
   var techRing = style === "tech"
@@ -513,13 +529,11 @@ function planet(R, bandShift, spec, light, quiet) {
   var h = Math.ceil(R * 2) + 10
   var s = blank(w, h)
   var cx = w / 2, cy = h / 2
-  var cols = (spec.colors || ["#d98e5a", "#f1d3a1", "#b5653f", "#e8b980", "#8c4a3a", "#f0c48c"]).map(hex)
-  var night = [26, 18, 40]
   var ringCols = (spec.ringColors || ["#cdbb9a", "#a8956f", "#e4d6b6"]).map(hex)
-  var rim = hex(spec.rim || "#ffb27a"), spot = hex(spec.spot || "#c2453a")
+  var rim = hex(spec.rim || "#ffb27a")
   var seed = (spec.seed || 0) + 3
   var cr = Math.cos(rot), sr = Math.sin(rot)
-  function pick(t) { return cols[Math.max(0, Math.min(cols.length - 1, Math.floor(t * cols.length)))] }
+  var disc = []  // index, longitude index, row, shade, dusk, light per surface pixel
   for (var y = 0; y < h; y++) {
     for (var x = 0; x < w; x++) {
       var dx = x + 0.5 - cx, dy = y + 0.5 - cy
@@ -530,79 +544,16 @@ function planet(R, bandShift, spec, light, quiet) {
       var gap = techRing ? techRingGap(rx, ry / tilt, er / R) : Math.abs(er - R * 1.55) < R * 0.035
       var front = ry > 0
       var l = shadeSphere(dx, dy, R, L)
-      var sphere = l >= 0
-      if (sphere && !(inRing && front && !gap)) {
+      if (l >= 0 && !(inRing && front && !gap)) {
         var lat = dy / R
         var lon = Math.asin(Math.max(-1, Math.min(1, dx / (R * Math.sqrt(Math.max(0.0001, 1 - lat * lat))))))
-        var col, glow = 0
-        var nx = lon * 2.2 + 3, ny = lat * 2.6 + 3
-        if (style === "bands" || style === "storm") {
-          var b = lat * 7 + 0.6 * Math.sin(lon * 3 + bandShift + lat * 4) + noise1(lon * 4 + bandShift, seed) * 0.8
-          col = cols[Math.floor(((b % cols.length) + cols.length) % cols.length)]
-          if (style === "storm") {
-            var sx = (lon - 0.45) / 0.32, sy = (lat - 0.32) / 0.13
-            var sd = sx * sx + sy * sy
-            if (sd < 1) col = sd < 0.45 ? spot : mix(spot, col, 0.5)
-          }
-        } else if (style === "ocean") {
-          var land = fbm(nx * 1.3, ny * 1.3, seed)
-          var cloud = fbm(nx * 2.4 + 9, ny * 4, seed + 7)
-          col = land > 0.56 ? (land > 0.6 ? cols[2] : cols[3] || cols[2]) : (land > 0.47 ? cols[1] : cols[0])
-          if (cols[4] && cloud > 0.66) col = mix(col, cols[4], 0.85)
-          if (Math.abs(lat) > 0.86 && cols[4]) col = cols[4]
-        } else if (style === "lava") {
-          var n = fbm(nx * 1.8, ny * 1.8, seed)
-          col = n > 0.5 ? cols[1] : cols[0]
-          var crack = Math.abs(fbm(nx * 2.6, ny * 2.6, seed + 4) - 0.5)
-          if (crack < 0.035) { col = crack < 0.015 && cols[3] ? cols[3] : cols[2]; glow = 0.9 }
-        } else if (style === "ice") {
-          var m = fbm(nx * 1.5, ny * 1.5, seed)
-          col = pick(Math.min(0.999, m * 0.95))
-          if (Math.abs(fbm(nx * 3, ny * 3, seed + 5) - 0.5) < 0.018) col = cols[Math.min(2, cols.length - 1)]
-          if (Math.abs(lat) > 0.8 && cols[3]) col = cols[3]
-        } else if (style === "rocky") {
-          col = pick(Math.min(0.999, fbm(nx * 1.6, ny * 1.6, seed)))
-          for (var k = 0; k < 7; k++) {
-            var clon = (hash(seed * 31 + k) - 0.5) * 2.6, clat = (hash(seed * 17 + k * 3) - 0.5) * 1.6
-            var cr2 = 0.06 + hash(seed + k * 11) * 0.12
-            var dd = Math.hypot(lon - clon, (lat - clat) * 1.4)
-            if (dd < cr2) col = dd > cr2 * 0.7 ? cols[cols.length - 1] : cols[Math.min(2, cols.length - 1)]
-          }
-        } else if (style === "tech") {
-          // A machine world: armour plates over drowned seas, glowing
-          // fissures, and city lights on the night side.
-          // colors: plate, seam, ocean, shallows, fissure, lights.
-          var plateU = Math.floor(lon * 7 + 20), plateV = Math.floor(lat * 9 + 20)
-          var ph = hash(plateU * 31 + plateV * 17 + seed)
-          col = ph > 0.5 ? cols[0] : mix(cols[0], cols[1], 0.35)
-          var fu = lon * 7 + 20 - plateU, fv = lat * 9 + 20 - plateV
-          var seam = fu < 0.08 || fv < 0.1
-          if (seam) col = cols[1]
-          var sea = fbm(nx * 1.25, ny * 1.25, seed)
-          var isSea = sea < 0.43
-          if (isSea) col = sea < 0.37 ? cols[2] : (cols[3] || cols[2])
-          // A few long fissures: thin where the noise crosses 0.5, only
-          // where a second, slower field says the crust is breaking.
-          var crack = Math.abs(fbm(nx * 1.3 + 5, ny * 1.3, seed + 9) - 0.5)
-          var breaking = fbm(nx * 0.8 + 2, ny * 0.8, seed + 21) > 0.5
-          if (breaking && crack < 0.016) { col = cols[4] || cols[1]; glow = crack < 0.007 ? 1 : 0.7 }
-          else if (!quiet && !isSea && l < 0.42 && (seam || hash(plateU * 7 + plateV * 3 + seed) > 0.8)
-                   && hash(x * 7 + y * 13 + seed) > (seam ? 0.35 : 0.7)) {
-            col = cols[5] || cols[0]; glow = 0.95
-          }
-        } else {
-          // crystal: faceted, with bright sparkles.
-          var f = Math.floor(fbm(nx * 2.2, ny * 2.2, seed) * 6)
-          col = cols[f % cols.length]
-          if (hash(Math.floor(nx * 9) * 13 + Math.floor(ny * 9) * 7 + seed) > 0.985) { col = cols[cols.length - 1]; glow = 0.7 }
-        }
-        // Sunrise and sunset paint the edge of the day orange.
-        if (warm > 0 && l > 0 && l < 0.5) col = mix(col, dusk, warm * 0.55 * (1 - l / 0.5))
         var lv = dither(Math.pow(l, 0.8) * level, x, y, 5)
         // Under the moon the whole planet sinks into the night; glowing
         // fissures and city lights keep their light.
         var shade = (0.12 + 0.88 * lv) * (0.3 + 0.7 * level)
-        put(s, x, y, glow ? mix(mix(night, col, shade), col, glow) : mix(night, col, shade))
+        // Sunrise and sunset paint the edge of the day orange.
+        var dusk = warm > 0 && l > 0 && l < 0.5 ? warm * 0.55 * (1 - l / 0.5) : 0
+        disc.push((y * w + x) * 4, Math.round(lon * R), y, shade, dusk, l)
         continue
       }
       if (inRing && !gap) {
@@ -617,7 +568,131 @@ function planet(R, bandShift, spec, light, quiet) {
       if (d < R + 2.5 && d >= R) put(s, x, y, rim, 70)
     }
   }
-  return s
+  var n = disc.length / 6
+  var pix = { at: new Int32Array(n), k: new Int32Array(n), row: new Int32Array(n),
+              shade: new Float32Array(n), dusk: new Float32Array(n), light: new Float32Array(n) }
+  for (var i = 0; i < n; i++) {
+    pix.at[i] = disc[i * 6]; pix.k[i] = disc[i * 6 + 1]; pix.row[i] = disc[i * 6 + 2]
+    pix.shade[i] = disc[i * 6 + 3]; pix.dusk[i] = disc[i * 6 + 4]; pix.light[i] = disc[i * 6 + 5]
+  }
+  var cols = (spec.colors || PLANET_COLORS).map(hex)
+  return { R: R, w: w, h: h, cy: cy, base: s.data, pix: pix, n: n, spec: spec, quiet: !!quiet,
+           bandShift: bandShift || 0, seed: seed, cols: cols, lights: cols[5] || cols[0],
+           columns: new Map(), count: 0 }
+}
+
+// The surface at longitude index `k` (k / R radians) and row `y`:
+// colour, glow and whether the spot lights up at night, written into `out`
+// at `o` as r, g, b, glow, lights.
+function planetCell(rig, k, y, out, o) {
+  var R = rig.R, spec = rig.spec, seed = rig.seed, bandShift = rig.bandShift
+  var style = spec.style || "bands"
+  var cols = rig.cols
+  var spot = hex(spec.spot || "#c2453a")
+  function pick(t) { return cols[Math.max(0, Math.min(cols.length - 1, Math.floor(t * cols.length)))] }
+  var lon = k / R, wl = wrapLon(lon)
+  var lat = (y + 0.5 - rig.cy) / R
+    var col, glow = 0, lights = false
+    var nx = lon * 2.2 + 3, ny = lat * 2.6 + 3
+    if (style === "bands" || style === "storm") {
+      var b = lat * 7 + 0.6 * Math.sin(lon * 3 + bandShift + lat * 4) + noise1(lon * 4 + bandShift, seed) * 0.8
+      col = cols[Math.floor(((b % cols.length) + cols.length) % cols.length)]
+      if (style === "storm") {
+        var sx = (wl - 0.45) / 0.32, sy = (lat - 0.32) / 0.13
+        var sd = sx * sx + sy * sy
+        if (sd < 1) col = sd < 0.45 ? spot : mix(spot, col, 0.5)
+      }
+    } else if (style === "ocean") {
+      var land = fbm(nx * 1.3, ny * 1.3, seed)
+      var cloud = fbm(nx * 2.4 + 9, ny * 4, seed + 7)
+      col = land > 0.56 ? (land > 0.6 ? cols[2] : cols[3] || cols[2]) : (land > 0.47 ? cols[1] : cols[0])
+      if (cols[4] && cloud > 0.66) col = mix(col, cols[4], 0.85)
+      if (Math.abs(lat) > 0.86 && cols[4]) col = cols[4]
+    } else if (style === "lava") {
+      var n = fbm(nx * 1.8, ny * 1.8, seed)
+      col = n > 0.5 ? cols[1] : cols[0]
+      var crack = Math.abs(fbm(nx * 2.6, ny * 2.6, seed + 4) - 0.5)
+      if (crack < 0.035) { col = crack < 0.015 && cols[3] ? cols[3] : cols[2]; glow = 0.9 }
+    } else if (style === "ice") {
+      var m = fbm(nx * 1.5, ny * 1.5, seed)
+      col = pick(Math.min(0.999, m * 0.95))
+      if (Math.abs(fbm(nx * 3, ny * 3, seed + 5) - 0.5) < 0.018) col = cols[Math.min(2, cols.length - 1)]
+      if (Math.abs(lat) > 0.8 && cols[3]) col = cols[3]
+    } else if (style === "rocky") {
+      col = pick(Math.min(0.999, fbm(nx * 1.6, ny * 1.6, seed)))
+      for (var c = 0; c < 7; c++) {
+        var clon = (hash(seed * 31 + c) - 0.5) * 2.6, clat = (hash(seed * 17 + c * 3) - 0.5) * 1.6
+        var cr2 = 0.06 + hash(seed + c * 11) * 0.12
+        var dd = Math.hypot(wl - clon, (lat - clat) * 1.4)
+        if (dd < cr2) col = dd > cr2 * 0.7 ? cols[cols.length - 1] : cols[Math.min(2, cols.length - 1)]
+      }
+    } else if (style === "tech") {
+      // A machine world: armour plates over drowned seas, glowing
+      // fissures, and city lights on the night side.
+      // colors: plate, seam, ocean, shallows, fissure, lights.
+      var plateU = Math.floor(lon * 7 + 20), plateV = Math.floor(lat * 9 + 20)
+      var ph = hash(plateU * 31 + plateV * 17 + seed)
+      col = ph > 0.5 ? cols[0] : mix(cols[0], cols[1], 0.35)
+      var fu = lon * 7 + 20 - plateU, fv = lat * 9 + 20 - plateV
+      var seam = fu < 0.08 || fv < 0.1
+      if (seam) col = cols[1]
+      var sea = fbm(nx * 1.25, ny * 1.25, seed)
+      var isSea = sea < 0.43
+      if (isSea) col = sea < 0.37 ? cols[2] : (cols[3] || cols[2])
+      // A few long fissures: thin where the noise crosses 0.5, only
+      // where a second, slower field says the crust is breaking.
+      var crack2 = Math.abs(fbm(nx * 1.3 + 5, ny * 1.3, seed + 9) - 0.5)
+      var breaking = fbm(nx * 0.8 + 2, ny * 0.8, seed + 21) > 0.5
+      if (breaking && crack2 < 0.016) { col = cols[4] || cols[1]; glow = crack2 < 0.007 ? 1 : 0.7 }
+      else lights = !isSea && (seam || hash(plateU * 7 + plateV * 3 + seed) > 0.8)
+        && hash(k * 7 + y * 13 + seed) > (seam ? 0.35 : 0.7)
+    } else {
+      // crystal: faceted, with bright sparkles.
+      var f = Math.floor(fbm(nx * 2.2, ny * 2.2, seed) * 6)
+      col = cols[f % cols.length]
+      if (hash(Math.floor(nx * 9) * 13 + Math.floor(ny * 9) * 7 + seed) > 0.985) { col = cols[cols.length - 1]; glow = 0.7 }
+    }
+  out[o] = col[0]; out[o + 1] = col[1]; out[o + 2] = col[2]; out[o + 3] = glow; out[o + 4] = lights ? 1 : 0
+}
+
+// The planet turned by `spin` radians, as a sprite. Surface cells are
+// worked out once and kept per longitude, so turning a little only computes
+// the strip coming round the limb.
+function planetFrame(rig, spin) {
+  var R = rig.R, h = rig.h, pix = rig.pix, quiet = rig.quiet
+  var lr = rig.lights[0], lg = rig.lights[1], lb = rig.lights[2]
+  var data = rig.base.slice()
+  var shift = Math.round((spin || 0) * R)
+  // Forget columns long out of sight so a planet turning for days stays small.
+  if (rig.count > R * 12) {
+    rig.columns.forEach(function(v, key) { if (Math.abs(key - shift) > R * 2) rig.columns.delete(key) })
+    rig.count = rig.columns.size
+  }
+  var lastK = NaN, column = null
+  for (var i = 0; i < rig.n; i++) {
+    var k = pix.k[i] + shift, y = pix.row[i]
+    if (k !== lastK) {
+      column = rig.columns.get(k)
+      if (!column) {
+        column = new Float32Array(h * 5).fill(-1)
+        rig.columns.set(k, column); rig.count++
+      }
+      lastK = k
+    }
+    var o = y * 5
+    if (column[o] < 0) planetCell(rig, k, y, column, o)
+    var r = column[o], g = column[o + 1], b = column[o + 2], glow = column[o + 3]
+    if (column[o + 4] && !quiet && pix.light[i] < 0.42) { r = lr; g = lg; b = lb; glow = 0.95 }
+    var dusk = pix.dusk[i]
+    if (dusk) { r += (255 - r) * dusk; g += (128 - g) * dusk; b += (72 - b) * dusk }
+    // Night colour [26, 18, 40] towards the lit colour.
+    var sh = pix.shade[i]
+    var nr = 26 + (r - 26) * sh, ng = 18 + (g - 18) * sh, nb = 40 + (b - 40) * sh
+    if (glow) { nr += (r - nr) * glow; ng += (g - ng) * glow; nb += (b - nb) * glow }
+    var j = pix.at[i]
+    data[j] = Math.round(nr); data[j + 1] = Math.round(ng); data[j + 2] = Math.round(nb); data[j + 3] = 255
+  }
+  return { w: rig.w, h: rig.h, data: data }
 }
 
 function island(seed) {
@@ -1304,7 +1379,7 @@ function whale() { return fromRows(WHALE) }
 if (typeof module !== "undefined") {
   module.exports = { astronaut: astronaut, astronautWave: astronautWave, cat: cat, catSit: catSit,
     fish: fish, satellite: satellite, shuttle: shuttle, palm: palm, tent: tent, fire: fire,
-    rock: rock, moon: moon, planet: planet, island: island, wheel: wheel, habitat: habitat,
+    rock: rock, moon: moon, planet: planet, planetRig: planetRig, planetFrame: planetFrame, island: island, wheel: wheel, habitat: habitat,
     ship: ship, crate: crate, sun: sun, moonPhase: moonPhase, rocket: rocket,
     fromRows: fromRows, fromArt: fromArt, cow: cow, grassRock: grassRock, ufo: ufo, dog: dog, dogShip: dogShip, pirate: pirate, whale: whale,
     home: home, decor: decor, planetoid: planetoid, shipHull: shipHull, castleRock: castleRock,

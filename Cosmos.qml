@@ -12,6 +12,7 @@ import "episodes.js" as Episodes
 import "looks.js" as Looks
 import "stationlife.js" as StationLife
 import "zones.js" as Zones
+import "planetfx.js" as PlanetFx
 
 // Cosmos: one living space scene spread across every screen.
 //
@@ -63,6 +64,12 @@ Item {
     warp: true,
     screensaver: true,
     dayCycle: true,
+    planetSpin: true,
+    spinMinutes: 40,
+    planetFx: true,
+    planetEvents: true,
+    planetEventEvery: [180, 420],
+    couriers: true,
     sunrise: "06:35",
     sunset: "20:40",
     hourlyRocket: true,
@@ -252,6 +259,26 @@ Item {
       at.push({ kind: pl.kind, x: pl.x, y: height * pl.fy, gm: b.gm * k * k, soft: b.soft * k, radius: b.radius * k,
         solidDy: (b.solidDy || 0) * k, scale: k })
     }
+    // Places that moved (a monitor came or went, another hero) slide from
+    // where they were to their new spot instead of jumping (SkyView).
+    // Each kind of place shows once, as a main place or a companion.
+    var from = ({})
+    for (var o = 0; o < attractors.length; o++) {
+      var old = attractors[o]
+      for (var nw = 0; nw < at.length; nw++) {
+        var now = at[nw]
+        if (now.kind === old.kind && (now.x !== old.x || now.y !== old.y || now.scale !== old.scale))
+          from[old.kind] = { x: old.x, y: old.y, scale: old.scale || 1 }
+      }
+    }
+    // The places take a moment to load on their new screens; they hold where
+    // they were until then and slide after. A second rebuild right behind
+    // the first (screens and config both changed) finds nothing moved and
+    // leaves the slide running.
+    if (Object.keys(from).length) {
+      morphFrom = from
+      morphStart = t + 0.5
+    }
     attractors = at
 
     buildSprites()
@@ -286,7 +313,7 @@ Item {
     var shipColor = function(a) { return look.ships[a] || Fleet.COLORS[a] }
     var lay = Looks.HOME_LAYOUT[look.home] || Looks.HOME_LAYOUT.island
     var sp = ({
-      planet: Sprites.planet(80, 0, look.planet, planetLight, quietPlanet()),
+      planet: newPlanet(planetLight, quietPlanet()),
       home: Sprites.home(look.home, 4),
       decoLeft: Sprites.decor(lay.left),
       decoRight: Sprites.decor(lay.right),
@@ -345,6 +372,64 @@ Item {
   property int frame: 0
   property real accum: 0
   property real nextComet: 30
+
+  // Where places were before the last rebuild ({ kind: { x, y, scale } }),
+  // and when it happened: SkyView slides them over morphSeconds.
+  property var morphFrom: ({})
+  property real morphStart: -100
+  readonly property real morphSeconds: 1.8
+  function morphFor(kind, to) {
+    var f = morphFrom[kind]
+    var u = (t - morphStart) / morphSeconds
+    if (!f || !to || u >= 1) return null
+    u = Math.max(0, u)
+    var e = 1 - Math.pow(1 - u, 3)
+    var k = to.scale || 1
+    return { dx: (f.x - to.x) * (1 - e), dy: (f.y - to.y) * (1 - e), s: (f.scale + (k - f.scale) * e) / k }
+  }
+
+  // The planet turns: the surface comes round one column at a time
+  // (sprites.js planetRig/planetFrame), a full turn every spinMinutes.
+  property var planetRig: null
+  property real planetSpin: 0
+  property int spinShift: 0
+  function newPlanet(light, quiet) {
+    planetRig = Sprites.planetRig(80, look.planet, light, quiet)
+    return Sprites.planetFrame(planetRig, planetSpin)
+  }
+  function turnPlanet(dt) {
+    // With project cities on it the planet is a map: it holds still so
+    // every city stays over the same ground.
+    if (!cfg.planetSpin || !planetRig || quietPlanet()) return
+    var minutes = Math.max(2, Number(cfg.spinMinutes) || 40)
+    // Leftwards to rightwards, like the sun's path across the panorama.
+    planetSpin -= dt * Math.PI * 2 / (minutes * 60)
+    var shift = Math.round(planetSpin * 80)
+    if (shift === spinShift) return
+    spinShift = shift
+    var sp = Object.assign({}, sprites)
+    sp.planet = Sprites.planetFrame(planetRig, planetSpin)
+    sprites = sp
+  }
+
+  // A rare big moment on the planet, its kind set by the planet's style
+  // (planetfx.js): { kind, at, length, lon, lat }. Other places react to it.
+  property var planetEvent: null
+  property real nextPlanetEvent: 150
+  function startPlanetEvent(kind) {
+    if (!look || !look.planet) return ""
+    kind = kind || PlanetFx.eventFor(look.planet.style)
+    // Somewhere on the side facing us, away from the poles.
+    planetEvent = { kind: kind, at: t, length: PlanetFx.eventLength(kind),
+                    lon: planetSpin + (rand() - 0.5) * 1.4, lat: (rand() - 0.5) * 1.1 }
+    nextPlanetEvent = t + randRange(cfg.planetEventEvery || [180, 420])
+    fireEvent("planetEvent", { kind: kind })
+    return kind
+  }
+  function stepPlanetEvent() {
+    if (planetEvent && t - planetEvent.at > planetEvent.length) planetEvent = null
+    if (!planetEvent && cfg.planetEvents && cfg.planetFx && t >= nextPlanetEvent) startPlanetEvent("")
+  }
   property bool running: false
 
   function randRange(pair) {
@@ -479,6 +564,9 @@ Item {
         nextComet = randRange(cfg.cometEvery)
       }
     }
+
+    turnPlanet(dt)
+    stepPlanetEvent()
 
     if (t >= sceneEnd) pickScene()
     if (episode && t >= episodeEnd) {
@@ -892,6 +980,7 @@ Item {
     memoryFlights = active.slice(-32)
     memoryData = incoming
     memoryReady = true
+    relight(new Date())  // cities arriving or leaving turn the planet's own lights off or on
     syncMoons()  // returns early when the orbits did not change
   }
 
@@ -1024,7 +1113,7 @@ Item {
     planetLight = light
     if (sprites.planet) {
       var sp = Object.assign({}, sprites)
-      sp.planet = Sprites.planet(80, 0, look.planet, light, quiet)
+      sp.planet = newPlanet(light, quiet)
       sprites = sp
     }
     moonKeys = ""

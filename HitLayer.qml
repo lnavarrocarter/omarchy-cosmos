@@ -25,6 +25,7 @@ Item {
   readonly property int firstCity: 29
   readonly property int maxCities: 20
   readonly property var cityList: sim && sim.cfg.memoryScene && sim.memoryData ? Memory.cities(sim.memoryData.projects) : []
+  readonly property var cityPlaces: Memory.cityMap(cityList, planetAnchor ? planetAnchor.radius || 250 : 250)
   readonly property var planetAnchor: sim ? sim.attractors.find(function(b) { return b.kind === "planet" }) || null : null
 
   // The project under the pointer: a city, or the moon of a project. The
@@ -205,7 +206,8 @@ Item {
       var city = cityList[slot - firstCity]
       var at = planetAnchor
       if (!city || !at || !sim.cfg.memoryScene) return none
-      var spot = Memory.citySlot(slot - firstCity, cityList.length, at.radius || 250)
+      var spot = cityPlaces[slot - firstCity]
+      if (!spot) return none
       var e = Memory.cityExtent(city.gb)
       return place(at.x + spot.x - e - 4, at.y + spot.y - e * 0.7 - 16, 2 * e + 8, e * 1.4 + 22, {
         target: "local.workbench", title: city.name,
