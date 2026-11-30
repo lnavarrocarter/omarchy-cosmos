@@ -285,7 +285,7 @@ Item {
     var shipColor = function(a) { return look.ships[a] || Fleet.COLORS[a] }
     var lay = Looks.HOME_LAYOUT[look.home] || Looks.HOME_LAYOUT.island
     var sp = ({
-      planet: Sprites.planet(80, 0, look.planet, planetLight, !!cfg.memoryScene),
+      planet: Sprites.planet(80, 0, look.planet, planetLight, quietPlanet()),
       home: Sprites.home(look.home, 4),
       decoLeft: Sprites.decor(lay.left),
       decoRight: Sprites.decor(lay.right),
@@ -995,6 +995,12 @@ Item {
     clockVersion++
   }
 
+  // With cities on it (the memory scene with projects), the planet draws no
+  // city lights of its own: the lights at night are the projects'.
+  function quietPlanet() {
+    return !!cfg.memoryScene && !!memoryData && memoryData.projects.length > 0
+  }
+
   // Day and night on the planet: light it from where the sun (or the moon) is
   // now. The planet and the project moons are redrawn only when the light has
   // moved enough (planetLight's key).
@@ -1004,13 +1010,14 @@ Item {
       if (attractors[i].kind === "planet" && (!p || (attractors[i].scale || 1) > (p.scale || 1))) p = attractors[i]
     var light = cfg.dayCycle && p && skyBody
       ? Day.planetLight(skyBody, p.x, p.y, world.width, world.height, Day.moonPhase(now)) : null
-    var key = light ? light.key : ""
+    var quiet = quietPlanet()
+    var key = (light ? light.key : "") + (quiet ? ":quiet" : "")
     if (key === lightKey) return
     lightKey = key
     planetLight = light
     if (sprites.planet) {
       var sp = Object.assign({}, sprites)
-      sp.planet = Sprites.planet(80, 0, look.planet, light, !!cfg.memoryScene)
+      sp.planet = Sprites.planet(80, 0, look.planet, light, quiet)
       sprites = sp
     }
     moonKeys = ""
