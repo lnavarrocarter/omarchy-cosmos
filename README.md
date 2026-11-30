@@ -2,7 +2,7 @@
 
 **A living pixel-art space scene for [Omarchy](https://omarchy.org), spanning every monitor as one panorama.**
 
-[Español](README.es.md)
+[Español](README.es.md) · [Website](https://lnavarrocarter.github.io/omarchy-cosmos/)
 
 ![Cosmos across three monitors: the dog flies out to fight pirates](docs/three-screens.gif)
 

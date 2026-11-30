@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cosmos · a living pixel-art space scene for Omarchy</title>
+<meta name="description" content="Cosmos is an Omarchy plugin: one pixel-art space simulation spanning every monitor, with living planets, a castaway astronaut, a space station and 107 short episodes.">
+<meta property="og:title" content="Cosmos for Omarchy">
+<meta property="og:description" content="A living pixel-art space scene spanning every monitor as one panorama.">
+<meta property="og:image" content="https://lnavarrocarter.github.io/omarchy-cosmos/three-screens.gif">
+<link rel="icon" href="planets/icon.png">
+<style>
+  :root {
+    --bg: #0b0a1a; --bg2: #141230; --card: #1a1838; --line: #2e2a5a;
+    --ink: #ecebff; --dim: #a9a6d6; --gold: #ffd65a; --orange: #ff9447; --teal: #3cc9a8; --sky: #7ad8ff;
+    --mono: ui-monospace, "JetBrains Mono", "Fira Code", Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.6 var(--sans); }
+  /* A field of pixel stars, drawn once in CSS. */
+  body::before {
+    content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background:
+      radial-gradient(1px 1px at 12% 18%, #fff8 50%, transparent 51%),
+      radial-gradient(1px 1px at 72% 12%, #fff9 50%, transparent 51%),
+      radial-gradient(2px 2px at 40% 70%, #ffd65a88 50%, transparent 51%),
+      radial-gradient(1px 1px at 88% 60%, #fff7 50%, transparent 51%),
+      radial-gradient(1px 1px at 25% 90%, #fff6 50%, transparent 51%),
+      radial-gradient(2px 2px at 60% 35%, #7ad8ff77 50%, transparent 51%),
+      radial-gradient(1200px 600px at 80% -10%, #3a2a7a55, transparent 70%),
+      radial-gradient(900px 500px at -10% 40%, #1e4a7a44, transparent 70%),
+      var(--bg);
+    background-size: 300px 300px, 420px 420px, 520px 520px, 360px 360px, 480px 480px, 640px 640px, auto, auto, auto;
+  }
+  a { color: var(--sky); }
+  img { max-width: 100%; display: block; image-rendering: pixelated; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+  header.top { position: sticky; top: 0; z-index: 10; background: #0b0a1acc; backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+  header.top .wrap { display: flex; align-items: center; gap: 20px; height: 58px; }
+  .brand { font: 700 18px var(--mono); color: var(--gold); text-decoration: none; letter-spacing: .5px; }
+  nav { display: flex; gap: 18px; margin-left: auto; font-size: 15px; }
+  nav a { color: var(--dim); text-decoration: none; }
+  nav a:hover { color: var(--ink); }
+  .lang { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .lang button { background: none; border: 0; color: var(--dim); font: 600 13px var(--mono); padding: 5px 9px; cursor: pointer; }
+  .lang button[aria-pressed="true"] { background: var(--card); color: var(--gold); }
+
+  .hero { padding: 72px 0 40px; text-align: center; }
+  .hero h1 { font: 800 clamp(40px, 7vw, 76px)/1.05 var(--mono); margin: 0 0 14px; letter-spacing: -1px;
+             background: linear-gradient(180deg, #fff 30%, var(--gold)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero p.lead { font-size: clamp(18px, 2.3vw, 22px); color: var(--dim); max-width: 760px; margin: 0 auto 28px; }
+  .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-bottom: 40px; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border-radius: 8px; font-weight: 600; text-decoration: none; border: 1px solid var(--line); color: var(--ink); background: var(--card); }
+  .btn.primary { background: var(--gold); color: #1a1530; border-color: var(--gold); }
+  .shot { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: 0 30px 80px #0008; background: #000; }
+  .caption { color: var(--dim); font-size: 14px; margin-top: 10px; text-align: center; }
+
+  section { padding: 64px 0; }
+  section h2 { font: 700 clamp(26px, 3.4vw, 36px)/1.2 var(--mono); margin: 0 0 10px; }
+  section p.sub { color: var(--dim); margin: 0 0 32px; max-width: 760px; }
+  .kicker { font: 600 13px var(--mono); color: var(--orange); text-transform: uppercase; letter-spacing: 2px; margin-bottom: 8px; }
+
+  .install { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 22px; }
+  .cmd { display: flex; align-items: center; gap: 12px; background: #0a0918; border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 10px 0; font: 15px var(--mono); overflow-x: auto; }
+  .cmd code { flex: 1; white-space: nowrap; color: #d7f5ff; }
+  .cmd code::before { content: "$ "; color: var(--teal); }
+  .copy { background: var(--bg2); color: var(--dim); border: 1px solid var(--line); border-radius: 6px; font: 600 12px var(--mono); padding: 5px 9px; cursor: pointer; }
+  .copy:hover { color: var(--ink); }
+  .note { color: var(--dim); font-size: 15px; }
+
+  .grid { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+  .card h3 { margin: 0 0 6px; font: 700 18px var(--mono); }
+  .card p { margin: 0; color: var(--dim); font-size: 15px; }
+  .card .ico { font: 700 22px var(--mono); color: var(--gold); margin-bottom: 8px; }
+
+  .planets { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+  .planet { background: radial-gradient(circle at 50% 40%, #1b1940, #0b0a1a 70%); border: 1px solid var(--line); border-radius: 12px; padding: 12px 12px 16px; text-align: center; }
+  .planet video { width: 100%; aspect-ratio: 1; object-fit: contain; display: block; border-radius: 8px; background: #0b0a1a; }
+  .planet h3 { margin: 6px 0 2px; font: 700 16px var(--mono); }
+  .planet p { margin: 0; color: var(--dim); font-size: 14px; }
+  .planet .ev { display: inline-block; margin-top: 8px; font: 600 12px var(--mono); color: var(--orange); border: 1px solid #ff944755; border-radius: 99px; padding: 2px 9px; }
+
+  .two { display: grid; gap: 24px; grid-template-columns: 1fr 1fr; align-items: start; }
+  @media (max-width: 820px) { .two { grid-template-columns: 1fr; } nav { display: none; } }
+
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--dim); font-weight: 600; }
+  td code, p code, li code { font: 14px var(--mono); background: #0a0918; border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; color: #d7f5ff; }
+  .yes { color: var(--teal); font-weight: 600; } .part { color: var(--gold); font-weight: 600; } .no { color: #ff7a7a; font-weight: 600; }
+
+  footer { border-top: 1px solid var(--line); padding: 36px 0 60px; color: var(--dim); font-size: 14px; }
+  footer .wrap { display: flex; gap: 20px; flex-wrap: wrap; justify-content: space-between; }
+
+  [data-es] { } /* text swapped by the language switch */
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#">✦ COSMOS</a>
+    <nav>
+      <a href="#install" data-en="Install" data-es="Instalar">Install</a>
+      <a href="#planets" data-en="Planets" data-es="Planetas">Planets</a>
+      <a href="#screens" data-en="Screens" data-es="Pantallas">Screens</a>
+      <a href="#studio" data-en="Studio" data-es="Studio">Studio</a>
+      <a href="#extras" data-en="Extras" data-es="Extras">Extras</a>
+      <a href="https://github.com/lnavarrocarter/omarchy-cosmos">GitHub</a>
+    </nav>
+    <div class="lang" role="group" aria-label="Language">
+      <button type="button" data-lang="en" aria-pressed="true">EN</button>
+      <button type="button" data-lang="es" aria-pressed="false">ES</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="hero wrap">
+    <div class="kicker" data-en="A plugin for Omarchy · v1.6" data-es="Un plugin para Omarchy · v1.6">A plugin for Omarchy · v1.6</div>
+    <h1>Cosmos</h1>
+    <p class="lead" data-en="A living pixel-art space scene on your desktop, spanning every monitor as one panorama. Planets that turn and erupt, a castaway astronaut with a cat and a dog, a space station, and 107 short stories."
+       data-es="Una escena espacial viva en pixel art sobre tu escritorio, que recorre todos tus monitores como un solo panorama. Planetas que giran y entran en erupción, un astronauta náufrago con un gato y un perro, una estación espacial y 107 historias cortas.">
+      A living pixel-art space scene on your desktop, spanning every monitor as one panorama. Planets that turn and erupt, a castaway astronaut with a cat and a dog, a space station, and 107 short stories.</p>
+    <div class="cta">
+      <a class="btn primary" href="#install" data-en="Install in one line" data-es="Instalar en una línea">Install in one line</a>
+      <a class="btn" href="https://github.com/lnavarrocarter/omarchy-cosmos" data-en="Source on GitHub" data-es="Código en GitHub">Source on GitHub</a>
+    </div>
+    <div class="shot"><img src="three-screens.gif" alt="Cosmos across three monitors: the dog flies out to fight pirates" loading="eager"></div>
+    <div class="caption" data-en="Three monitors, one simulation: rocks, cats and comets keep their momentum from one screen to the next."
+         data-es="Tres monitores, una sola simulación: rocas, gatos y cometas conservan su impulso de una pantalla a otra.">Three monitors, one simulation: rocks, cats and comets keep their momentum from one screen to the next.</div>
+  </div>
+
+  <section id="install">
+    <div class="wrap">
+      <div class="kicker" data-en="Install" data-es="Instalar">Install</div>
+      <h2 data-en="One command" data-es="Un comando">One command</h2>
+      <p class="sub" data-en="Cosmos draws on the desktop layer, under your windows, and lets clicks through. It needs Omarchy 4, Hyprland and python3; nothing else."
+         data-es="Cosmos dibuja en la capa del escritorio, bajo tus ventanas, y deja pasar los clics. Necesita Omarchy 4, Hyprland y python3; nada más.">Cosmos draws on the desktop layer, under your windows, and lets clicks through. It needs Omarchy 4, Hyprland and python3; nothing else.</p>
+      <div class="install">
+        <div class="cmd"><code>omarchy plugin add https://github.com/lnavarrocarter/omarchy-cosmos --enable</code><button class="copy" type="button">copy</button></div>
+        <p class="note" data-en="Optional, for the matching look (palette, nebula window borders, frosted glass):" data-es="Opcional, para el aspecto a juego (paleta, bordes de nebulosa, vidrio esmerilado):">Optional, for the matching look (palette, nebula window borders, frosted glass):</p>
+        <div class="cmd"><code>omarchy theme install https://github.com/lnavarrocarter/omarchy-cosmos-theme</code><button class="copy" type="button">copy</button></div>
+        <p class="note" data-en="Update with omarchy plugin update lnavarrocarter.cosmos. Settings live in ~/.config/cosmos/config.json, so updates never touch them."
+           data-es="Actualiza con omarchy plugin update lnavarrocarter.cosmos. La configuración vive en ~/.config/cosmos/config.json, así que las actualizaciones no la tocan.">Update with <code>omarchy plugin update lnavarrocarter.cosmos</code>. Settings live in <code>~/.config/cosmos/config.json</code>, so updates never touch them.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="what">
+    <div class="wrap">
+      <div class="kicker" data-en="What's on screen" data-es="Qué hay en pantalla">What's on screen</div>
+      <h2 data-en="A small universe that keeps going" data-es="Un pequeño universo que no se detiene">A small universe that keeps going</h2>
+      <p class="sub" data-en="Everything shares one physics simulation and reacts to your computer." data-es="Todo comparte una simulación física y reacciona a tu computador.">Everything shares one physics simulation and reacts to your computer.</p>
+      <div class="grid">
+        <div class="card"><div class="ico">◐</div><h3 data-en="Day and night" data-es="Día y noche">Day and night</h3><p data-en="The sun crosses the panorama by the hour; planets light up on their sunny side, cities glow on the night side, and the moon shows its real phase." data-es="El sol cruza el panorama según la hora; los planetas se iluminan del lado del sol, las ciudades brillan del lado de la noche y la luna muestra su fase real.">The sun crosses the panorama by the hour; planets light up on their sunny side, cities glow on the night side, and the moon shows its real phase.</p></div>
+        <div class="card"><div class="ico">▣</div><h3 data-en="107 episodes" data-es="107 episodios">107 episodes</h3><p data-en="A UFO abducts a cow, the dog fights pirates, pizza by scooter, a giant rubber duck. Some only on their date: a sleigh in December, fireworks on New Year's Eve." data-es="Un ovni abduce una vaca, el perro pelea con piratas, pizza en scooter, un pato de goma gigante. Algunos solo en su fecha: un trineo en diciembre, fuegos artificiales en Año Nuevo.">A UFO abducts a cow, the dog fights pirates, pizza by scooter, a giant rubber duck. Some only on their date: a sleigh in December, fireworks on New Year's Eve.</p></div>
+        <div class="card"><div class="ico">⚡</div><h3 data-en="Your machine is the weather" data-es="Tu máquina es el clima">Your machine is the weather</h3><p data-en="CPU brings storms to the planet, RAM thickens the asteroid field, the GPU spins the station's wheel." data-es="La CPU trae tormentas al planeta, la RAM espesa el campo de asteroides, la GPU hace girar la rueda de la estación.">CPU brings storms to the planet, RAM thickens the asteroid field, the GPU spins the station's wheel.</p></div>
+        <div class="card"><div class="ico">☄</div><h3 data-en="Click and throw" data-es="Clic y lanzar">Click and throw</h3><p data-en="Click the dog, the cat or the astronaut for their own reaction. Drag a drifting rock and throw it: gravity takes it from there." data-es="Haz clic en el perro, el gato o el astronauta para ver su reacción. Arrastra una roca y lánzala: la gravedad hace el resto.">Click the dog, the cat or the astronaut for their own reaction. Drag a drifting rock and throw it: gravity takes it from there.</p></div>
+        <div class="card"><div class="ico">⌚</div><h3 data-en="Screensaver" data-es="Protector de pantalla">Screensaver</h3><p data-en="After Omarchy's idle delay the scene covers every screen with a clock, and episodes play back to back." data-es="Tras el tiempo de inactividad de Omarchy la escena cubre todas las pantallas con un reloj y los episodios se suceden sin pausa.">After Omarchy's idle delay the scene covers every screen with a clock, and episodes play back to back.</p></div>
+        <div class="card"><div class="ico">🚀</div><h3 data-en="The hourly rocket" data-es="El cohete de la hora">The hourly rocket</h3><p data-en="On the hour a rocket crosses every screen towing a banner with the time." data-es="A cada hora en punto un cohete cruza todas las pantallas con un cartel que marca la hora.">On the hour a rocket crosses every screen towing a banner with the time.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="planets">
+    <div class="wrap">
+      <div class="kicker" data-en="New in 1.6" data-es="Nuevo en 1.6">New in 1.6</div>
+      <h2 data-en="Living planets" data-es="Planetas vivos">Living planets</h2>
+      <p class="sub" data-en="Every planet turns, and each kind has its own life on the surface and its own big moment every few minutes. Pick one in the Studio, or describe your own."
+         data-es="Cada planeta gira, y cada tipo tiene su propia vida en la superficie y su propio gran momento cada pocos minutos. Elige uno en el Studio o describe el tuyo.">Every planet turns, and each kind has its own life on the surface and its own big moment every few minutes. Pick one in the Studio, or describe your own.</p>
+      <div class="planets">
+        <div class="planet"><video src="planets/ringed.mp4" poster="planets/ringed.jpg" autoplay muted loop playsinline preload="metadata" aria-label="Ringed giant"></video><h3 data-en="Ringed giant" data-es="Gigante anillado">Ringed giant</h3><p data-en="Cloud wisps race along the bands; lightning when the CPU is busy." data-es="Vetas de nubes corren por las bandas; rayos cuando la CPU trabaja.">Cloud wisps race along the bands; lightning when the CPU is busy.</p><span class="ev" data-en="superstorm" data-es="supertormenta">superstorm</span></div>
+        <div class="planet"><video src="planets/storm.mp4" poster="planets/storm.jpg" autoplay muted loop playsinline preload="metadata" aria-label="Storm giant"></video><h3 data-en="Storm giant" data-es="Gigante tormentoso">Storm giant</h3><p data-en="The great spot turns as a slow vortex." data-es="La gran mancha gira como un remolino lento.">The great spot turns as a slow vortex.</p><span class="ev" data-en="superstorm" data-es="supertormenta">superstorm</span></div>
+        <div class="planet"><video src="planets/ocean.mp4" poster="planets/ocean.jpg" autoplay muted loop playsinline preload="metadata" aria-label="Ocean world"></video><h3 data-en="Ocean world" data-es="Mundo océano">Ocean world</h3><p data-en="Clouds drift with the wind, the sun glints on the sea." data-es="Las nubes viajan con el viento, el sol se refleja en el mar.">Clouds drift with the wind, the sun glints on the sea.</p><span class="ev" data-en="hurricane" data-es="huracán">hurricane</span></div>
+        <div class="planet"><video src="planets/lava.mp4" poster="planets/lava.jpg" autoplay muted loop playsinline preload="metadata" aria-label="Lava world"></video><h3 data-en="Lava world" data-es="Mundo de lava">Lava world</h3><p data-en="Vents erupt, embers glow brighter at night." data-es="Los volcanes hacen erupción, las brasas brillan más de noche.">Vents erupt, embers glow brighter at night.</p><span class="ev" data-en="eruption" data-es="erupción">eruption</span></div>
+        <div class="planet"><video src="planets/ice.mp4" poster="planets/ice.jpg" autoplay muted loop playsinline preload="metadata" aria-label="Ice world"></video><h3 data-en="Ice world" data-es="Mundo de hielo">Ice world</h3><p data-en="Frost sparkles in the sun; an aurora hangs over the pole." data-es="La escarcha destella al sol; una aurora cuelga sobre el polo.">Frost sparkles in the sun; an aurora hangs over the pole.</p><span class="ev" data-en="geyser" data-es="géiser">geyser</span></div>
+        <div class="planet"><video src="planets/desert.mp4" poster="planets/desert.jpg" autoplay muted loop playsinline preload="metadata" aria-label="Desert world"></video><h3 data-en="Desert world" data-es="Mundo desierto">Desert world</h3><p data-en="A dust storm rolls round; small impacts flash." data-es="Una tormenta de polvo da la vuelta; pequeños impactos destellan.">A dust storm rolls round; small impacts flash.</p><span class="ev" data-en="meteor shower" data-es="lluvia de meteoritos">meteor shower</span></div>
+        <div class="planet"><video src="planets/crystal.mp4" poster="planets/crystal.jpg" autoplay muted loop playsinline preload="metadata" aria-label="Crystal world"></video><h3 data-en="Crystal world" data-es="Mundo de cristal">Crystal world</h3><p data-en="Prism glints shift through the colours." data-es="Destellos de prisma que cambian de color.">Prism glints shift through the colours.</p><span class="ev" data-en="resonance" data-es="resonancia">resonance</span></div>
+        <div class="planet"><video src="planets/forge.mp4" poster="planets/forge.jpg" autoplay muted loop playsinline preload="metadata" aria-label="Broken Forge"></video><h3 data-en="Broken Forge" data-es="Forja Rota">Broken Forge</h3><p data-en="A machine world: beacons blink, sparks fly from the fissures, a broken ring of scrap." data-es="Un mundo máquina: balizas que parpadean, chispas en las fisuras, un anillo roto de chatarra.">A machine world: beacons blink, sparks fly from the fissures, a broken ring of scrap.</p><span class="ev" data-en="overload" data-es="sobrecarga">overload</span></div>
+      </div>
+      <p class="note" style="margin-top:22px" data-en="Or make one from words, with Ollama, Claude or the built-in reader:" data-es="O crea uno con palabras, con Ollama, Claude o el lector incluido:">Or make one from words, with Ollama, Claude or the built-in reader:</p>
+      <div class="cmd"><code>omarchy-shell lnavarrocarter.cosmos planet "a violet ice world with two rings"</code><button class="copy" type="button">copy</button></div>
+    </div>
+  </section>
+
+  <section id="screens">
+    <div class="wrap">
+      <div class="kicker" data-en="One screen or many" data-es="Una pantalla o varias">One screen or many</div>
+      <h2 data-en="It fits your desk" data-es="Se adapta a tu escritorio">It fits your desk</h2>
+      <p class="sub" data-en="With three monitors each place gets its own. With fewer, the one you choose stays big and the others join as small companions, so a single screen holds the whole universe."
+         data-es="Con tres monitores cada lugar tiene el suyo. Con menos, el que elijas queda grande y los demás se suman como acompañantes pequeños, así una sola pantalla contiene todo el universo.">With three monitors each place gets its own. With fewer, the one you choose stays big and the others join as small companions, so a single screen holds the whole universe.</p>
+      <div class="two">
+        <div><div class="shot"><img src="one-screen.gif" alt="One monitor: the cat chases the dog around the island" loading="lazy"></div><div class="caption" data-en="One screen" data-es="Una pantalla">One screen</div></div>
+        <div><div class="shot"><img src="two-screens.gif" alt="Two monitors: a UFO abducts a cow next to the planet" loading="lazy"></div><div class="caption" data-en="Two screens" data-es="Dos pantallas">Two screens</div></div>
+      </div>
+      <div class="grid" style="margin-top:24px">
+        <div class="card"><div class="ico">⇄</div><h3 data-en="Ships between places" data-es="Naves entre lugares">Ships between places</h3><p data-en="Shuttles and rockets arc between the planet, the island and the station, crossing from one monitor to the next." data-es="Lanzaderas y cohetes viajan en arco entre el planeta, la isla y la estación, pasando de un monitor al siguiente.">Shuttles and rockets arc between the planet, the island and the station, crossing from one monitor to the next.</p></div>
+        <div class="card"><div class="ico">◎</div><h3 data-en="Places react" data-es="Los lugares reaccionan">Places react</h3><p data-en="When the planet erupts, a wave rolls across every screen, the station turns a searchlight on it and sends a shuttle, and the island notices." data-es="Cuando el planeta entra en erupción, una onda cruza todas las pantallas, la estación lo apunta con un reflector y envía una lanzadera, y en la isla se dan cuenta.">When the planet erupts, a wave rolls across every screen, the station turns a searchlight on it and sends a shuttle, and the island notices.</p></div>
+        <div class="card"><div class="ico">↔</div><h3 data-en="Smooth rearranging" data-es="Reacomodo suave">Smooth rearranging</h3><p data-en="Plug in a monitor or pick another hero and the places slide to their new spots instead of jumping." data-es="Conecta un monitor o elige otro lugar principal y los lugares se deslizan a su nueva posición en vez de saltar.">Plug in a monitor or pick another hero and the places slide to their new spots instead of jumping.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="studio">
+    <div class="wrap">
+      <div class="kicker">Cosmos Studio</div>
+      <h2 data-en="Make it yours, live" data-es="Hazlo tuyo, en vivo">Make it yours, live</h2>
+      <p class="sub" data-en="Right-click the bar widget, or run the command below. A card opens over a live view of the scene and every change shows as you make it."
+         data-es="Haz clic derecho en el widget de la barra o ejecuta el comando de abajo. Se abre una tarjeta sobre una vista en vivo de la escena y cada cambio se ve al instante.">Right-click the bar widget, or run the command below. A card opens over a live view of the scene and every change shows as you make it.</p>
+      <div class="cmd"><code>omarchy-shell lnavarrocarter.cosmos studio</code><button class="copy" type="button">copy</button></div>
+      <div class="grid" style="margin-top:20px">
+        <div class="card"><h3 data-en="Home" data-es="Hogar">Home</h3><p data-en="An island, a tiny planet with a house, a floating castle or a starship." data-es="Una isla, un planeta diminuto con casa, un castillo flotante o una nave.">An island, a tiny planet with a house, a floating castle or a starship.</p></div>
+        <div class="card"><h3 data-en="Station" data-es="Estación">Station</h3><p data-en="Classic, a turning torus, a spire with solar wings, or a hexagonal citadel, each with shuttles and spacewalks." data-es="Clásica, un toro giratorio, una aguja con alas solares o una ciudadela hexagonal, cada una con lanzaderas y caminatas espaciales.">Classic, a turning torus, a spire with solar wings, or a hexagonal citadel, each with shuttles and spacewalks.</p></div>
+        <div class="card"><h3 data-en="Planet" data-es="Planeta">Planet</h3><p data-en="Ten presets, rings on or off, its own life and big moments, or one from your description." data-es="Diez modelos, con o sin anillos, su propia vida y grandes momentos, o uno creado a partir de tu descripción.">Ten presets, rings on or off, its own life and big moments, or one from your description.</p></div>
+        <div class="card"><h3 data-en="Characters" data-es="Personajes">Characters</h3><p data-en="Colours for the astronaut's suit, the cat, the dog and the shuttle; the episodes use them too." data-es="Colores para el traje del astronauta, el gato, el perro y la lanzadera; los episodios también los usan.">Colours for the astronaut's suit, the cat, the dog and the shuttle; the episodes use them too.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="extras">
+    <div class="wrap">
+      <div class="kicker" data-en="Optional" data-es="Opcional">Optional</div>
+      <h2 data-en="For people who code with AI agents" data-es="Para quienes programan con agentes de IA">For people who code with AI agents</h2>
+      <p class="sub" data-en="Off by default. Turn them on and the station becomes a base for your coding agents, and the planet a map of your projects. Everything stays on your computer: only counts and times are read, never prompts or answers."
+         data-es="Apagado por defecto. Al activarlo, la estación se vuelve la base de tus agentes de programación y el planeta un mapa de tus proyectos. Todo se queda en tu computador: solo se leen cantidades y horas, nunca prompts ni respuestas.">Off by default. Turn them on and the station becomes a base for your coding agents, and the planet a map of your projects. Everything stays on your computer: only counts and times are read, never prompts or answers.</p>
+      <table>
+        <thead><tr><th data-en="Feature" data-es="Función">Feature</th><th data-en="Works out of the box" data-es="Funciona tal cual">Works out of the box</th><th data-en="Needs" data-es="Necesita">Needs</th></tr></thead>
+        <tbody>
+          <tr><td data-en="The whole scene, planets, episodes, Studio" data-es="Toda la escena, planetas, episodios, Studio">The whole scene, planets, episodes, Studio</td><td class="yes" data-en="yes" data-es="sí">yes</td><td><code>python3</code></td></tr>
+          <tr><td data-en="Agent fleet: a ship per agent (Claude Code, Codex, Copilot, a local model) patrols while you use it" data-es="Flota de agentes: una nave por agente (Claude Code, Codex, Copilot, un modelo local) patrulla mientras lo usas">Agent fleet: a ship per agent (Claude Code, Codex, Copilot, a local model) patrols while you use it</td><td class="yes" data-en="yes" data-es="sí">yes</td><td data-en="the CLI's own local logs" data-es="los registros locales de cada CLI">the CLI's own local logs</td></tr>
+          <tr><td data-en="Memory scene: each project folder becomes a city on the planet, on a fixed map" data-es="Escena de memoria: cada carpeta de proyecto es una ciudad del planeta, en un mapa fijo">Memory scene: each project folder becomes a city on the planet, on a fixed map</td><td class="part" data-en="yes" data-es="sí">yes</td><td data-en="a projects folder (projectsRoot)" data-es="una carpeta de proyectos (projectsRoot)">a projects folder (<code>projectsRoot</code>)</td></tr>
+          <tr><td data-en="Missions from Hub tasks, one moon per project" data-es="Misiones desde tareas del Hub, una luna por proyecto">Missions from Hub tasks, one moon per project</td><td class="no" data-en="no" data-es="no">no</td><td data-en="companion plugins from the author's setup" data-es="plugins complementarios del entorno del autor">companion plugins from the author's setup</td></tr>
+        </tbody>
+      </table>
+      <p class="note" style="margin-top:16px" data-en="Missing pieces simply don't show; nothing breaks." data-es="Lo que falta simplemente no aparece; nada se rompe.">Missing pieces simply don't show; nothing breaks.</p>
+    </div>
+  </section>
+
+  <section id="commands">
+    <div class="wrap">
+      <div class="kicker" data-en="Try it" data-es="Pruébalo">Try it</div>
+      <h2 data-en="A few commands" data-es="Algunos comandos">A few commands</h2>
+      <div class="cmd"><code>omarchy-shell lnavarrocarter.cosmos episode random</code><button class="copy" type="button">copy</button></div>
+      <div class="cmd"><code>omarchy-shell lnavarrocarter.cosmos planetEvent auto</code><button class="copy" type="button">copy</button></div>
+      <div class="cmd"><code>omarchy-shell lnavarrocarter.cosmos rocket</code><button class="copy" type="button">copy</button></div>
+      <div class="cmd"><code>omarchy-shell lnavarrocarter.cosmos preview</code><button class="copy" type="button">copy</button></div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>Cosmos · MIT · <a href="https://github.com/lnavarrocarter/omarchy-cosmos">github.com/lnavarrocarter/omarchy-cosmos</a></div>
+    <div data-en="Made for Omarchy. Not affiliated with it." data-es="Hecho para Omarchy. Sin afiliación oficial.">Made for Omarchy. Not affiliated with it.</div>
+  </div>
+</footer>
+
+<script>
+  // Language: English by default, Spanish when the browser prefers it or on click.
+  function setLang(lang) {
+    document.documentElement.lang = lang
+    document.querySelectorAll("[data-" + lang + "]").forEach(function (el) {
+      var text = el.getAttribute("data-" + lang)
+      // Keep inline code where the English markup has it.
+      if (el.querySelector("code") && lang === "en" && el._en) { el.innerHTML = el._en; return }
+      if (!el._en) el._en = el.innerHTML
+      if (lang === "en") el.innerHTML = el._en
+      else el.textContent = text
+    })
+    document.querySelectorAll(".lang button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.lang === lang)) })
+    try { localStorage.setItem("cosmos-lang", lang) } catch (e) {}
+  }
+  document.querySelectorAll(".lang button").forEach(function (b) { b.addEventListener("click", function () { setLang(b.dataset.lang) }) })
+  var saved = null
+  try { saved = localStorage.getItem("cosmos-lang") } catch (e) {}
+  setLang(saved || ((navigator.language || "").slice(0, 2) === "es" ? "es" : "en"))
+
+  // Copy buttons.
+  document.querySelectorAll(".copy").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var code = b.parentElement.querySelector("code").textContent
+      navigator.clipboard.writeText(code).then(function () {
+        b.textContent = "✓"; setTimeout(function () { b.textContent = "copy" }, 1400)
+      })
+    })
+  })
+</script>
+</body>
+</html>
