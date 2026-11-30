@@ -219,6 +219,42 @@ function cities(projects) {
     .slice().sort(function(a, b) { return a.id < b.id ? -1 : 1 })
 }
 
+// The map: every project has its own spot on the planet's disc (radius R),
+// worked out from its folder name alone, so a city stays where it is while
+// other projects come and go. Only when two would overlap does the later one
+// (in folder order) take its next spot. Returns { x, y } per city, in the
+// order of `list` (cities()).
+function cityMap(list, R) {
+  var placed = [], out = []
+  for (var i = 0; i < list.length; i++) {
+    var c = list[i], e = cityExtent(c.gb), h = hash(String(c.id))
+    var best = null, bestGap = -Infinity
+    for (var k = 0; k < 48; k++) {
+      var u = unit(h, k * 2), v = unit(h, k * 2 + 1)
+      var a = u * Math.PI * 2
+      // Area-even over the disc, kept inside it with room for the city.
+      var r = Math.max(0, R * 0.74 - e) * Math.sqrt(0.04 + 0.96 * v)
+      var spot = { x: r * Math.cos(a), y: r * Math.sin(a) }
+      var gap = Infinity
+      for (var j = 0; j < placed.length; j++) {
+        var q = placed[j]
+        gap = Math.min(gap, Math.hypot(spot.x - q.x, spot.y - q.y) - e - q.e - 30)
+      }
+      if (gap >= 0) { best = spot; break }
+      if (gap > bestGap) { bestGap = gap; best = spot }
+    }
+    placed.push({ x: best.x, y: best.y, e: e })
+    out.push({ x: best.x, y: best.y })
+  }
+  return out
+}
+
+// 0..1 from a folder hash and a draw number: the same every time.
+function unit(h, k) {
+  var x = Math.sin((h % 100003) * 12.9898 + k * 78.233 + (h >>> 17) * 0.137) * 43758.5453
+  return x - Math.floor(x)
+}
+
 // A sunflower spiral over the planet's disc (radius R): evenly spread, never
 // off the planet.
 function citySlot(index, count, R) {
@@ -248,13 +284,19 @@ function cityLife(p) {
 // first and gets the best spot). Returns {dx, dy} per item, the label's top
 // left relative to its city.
 function labelSpots(items) {
-  var placed = [], out = new Array(items.length)
+  // The cities themselves are in the way too: a name never covers another city.
+  var placed = items.map(function(it, i) {
+    var e = it.extent || 0
+    return { x: it.x - e - 2, y: it.y - e * 0.7 - 2, w: 2 * e + 4, h: e * 1.4 + 4, owner: i }
+  })
+  var out = new Array(items.length)
   var order = items.map(function(_, i) { return i }).sort(function(a, b) {
     return (items[a].rank || 0) - (items[b].rank || 0) || a - b
   })
-  function free(r) {
+  function free(r, self) {
     for (var i = 0; i < placed.length; i++) {
       var q = placed[i]
+      if (q.owner === self) continue
       if (r.x < q.x + q.w + 2 && q.x < r.x + r.w + 2 && r.y < q.y + q.h && q.y < r.y + r.h) return false
     }
     return true
@@ -271,7 +313,7 @@ function labelSpots(items) {
     var pick = tries[0]
     for (var k = 0; k < tries.length; k++) {
       var r = { x: it.x + tries[k].dx, y: it.y + tries[k].dy, w: w, h: h }
-      if (free(r)) { pick = tries[k]; break }
+      if (free(r, i)) { pick = tries[k]; break }
     }
     placed.push({ x: it.x + pick.dx, y: it.y + pick.dy, w: w, h: h })
     out[i] = { dx: Math.round(pick.dx), dy: Math.round(pick.dy) }
@@ -291,6 +333,6 @@ function planetLevel(planet) {
 if (typeof module !== "undefined") module.exports = {
   snapshot: snapshot, flight: flight, point: point, hash: hash, projectForAlias: projectForAlias,
   moonPlan: moonPlan, moonFor: moonFor, tint: tint, moonLook: moonLook, memoryMoonPlan: memoryMoonPlan,
-  cities: cities, citySlot: citySlot, cityExtent: cityExtent, planetLevel: planetLevel,
+  cities: cities, cityMap: cityMap, citySlot: citySlot, cityExtent: cityExtent, planetLevel: planetLevel,
   cityLife: cityLife, labelSpots: labelSpots, sizeText: sizeText, languageName: languageName
 }

@@ -228,15 +228,23 @@ Item {
         required property var modelData
         readonly property real k: modelData.scale || 1
         readonly property real span: (modelData.kind === "planet" ? 1000 : 900) * k
-        active: view.intersects(modelData.x - span / 2, span)
+        // While the layout changes the place slides in from where it was.
+        readonly property var morph: { view.sim.frame; return view.sim.morphFor(modelData.kind, modelData) }
+        readonly property real mdx: morph ? morph.dx : 0
+        readonly property real mdy: morph ? morph.dy : 0
+        readonly property real ms: morph ? morph.s : 1
+        active: view.intersects(modelData.x + mdx - span / 2, span) || view.intersects(modelData.x - span / 2, span)
         sourceComponent: modelData.kind === "planet" ? planetComp
           : modelData.kind === "castaway" ? castawayComp : stationComp
         property var anchor: modelData
         // A companion (zones.js) is the same place drawn smaller, around its centre.
-        transform: Scale {
-          origin.x: view.localX(modelData.x); origin.y: modelData.y
-          xScale: place.k; yScale: place.k
-        }
+        transform: [
+          Scale {
+            origin.x: view.localX(place.modelData.x); origin.y: place.modelData.y
+            xScale: place.k * place.ms; yScale: place.k * place.ms
+          },
+          Translate { x: place.mdx; y: place.mdy }
+        ]
       }
     }
 
@@ -273,11 +281,14 @@ Item {
           y: parent.pcy - height / 2
         }
 
+        // The planet's own life: weather, vents, glints and its big moments.
+        PlanetFx { sim: view.sim; t: parent.t; x: parent.pcx; y: parent.pcy }
+
         OrbitLayer { sim: view.sim; front: true; pcx: parent.pcx; pcy: parent.pcy }
 
-        // Lightning in the cloud bands; more often the busier the CPU.
+        // Lightning in a gas giant's cloud bands; more often the busier the CPU.
         Repeater {
-          model: 4
+          model: view.sim.look && ["bands", "storm"].indexOf(view.sim.look.planet.style) >= 0 ? 4 : 0
           Item {
             required property int index
             readonly property real rate: 0.6 + parent.cpu * 7
@@ -309,6 +320,8 @@ Item {
     }
 
     Traffic { sim: view.sim; viewRef: view }
+    Couriers { sim: view.sim; viewRef: view }
+    Reactions { sim: view.sim; viewRef: view }
 
     // Free bodies: moons, rocks, cats, a lost tourist, satellites, comets.
     Repeater {
@@ -392,7 +405,20 @@ Item {
 
     // Ships fly above the drifting rocks.
     // The memory scene sits on top of the real planet, moons and fleet.
-    MemoryView { sim: view.sim; viewRef: view; hoverId: hits.hoverCityId }
+    MemoryView {
+      id: memoryView
+      sim: view.sim; viewRef: view; hoverId: hits.hoverCityId
+      // The cities ride along when the planet slides to a new place.
+      readonly property var morph: { view.sim.frame; return view.sim.morphFor("planet", anchor) }
+      transform: [
+        Scale {
+          origin.x: memoryView.anchor ? view.localX(memoryView.anchor.x) : 0
+          origin.y: memoryView.anchor ? memoryView.anchor.y : 0
+          xScale: memoryView.morph ? memoryView.morph.s : 1; yScale: xScale
+        },
+        Translate { x: memoryView.morph ? memoryView.morph.dx : 0; y: memoryView.morph ? memoryView.morph.dy : 0 }
+      ]
+    }
     FleetView { sim: view.sim; viewRef: view; strings: strings }
     EpisodeView { sim: view.sim; viewRef: view }
     RocketView { sim: view.sim; viewRef: view }

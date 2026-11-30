@@ -53,6 +53,7 @@ Item {
       previewTimer.restart()
     }
     function rocket(): void { saver.sim.launchRocket() }
+    function planetEvent(kind: string): string { return saver.sim.startPlanetEvent(kind === "auto" ? "" : kind) || "unavailable" }
     function episode(name: string): string { return saver.sim.startEpisode(name === "random" ? "" : name) ? saver.sim.episode : "unavailable" }
     function episodes(): string { return Episodes.ids().join(" ") }
     function studio(): void { saver.sim.toggleStudio() }

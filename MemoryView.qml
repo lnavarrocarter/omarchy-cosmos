@@ -28,6 +28,8 @@ Item {
   readonly property real planetR: anchor ? (anchor.radius || 250) : 250
   readonly property bool active: sim.cfg.memoryScene && snapshot.projects.length > 0 && !!anchor
   readonly property var cityList: active ? Memory.cities(snapshot.projects) : []
+  // Each project's fixed spot on the map (memory.js cityMap).
+  readonly property var cityPlaces: Memory.cityMap(cityList, planetR)
   readonly property int level: Memory.planetLevel(snapshot.planet)
   // The project under the pointer (HitLayer.hoverCityId).
   property string hoverId: ""
@@ -37,7 +39,7 @@ Item {
   // Names placed so they never overlap; the shown ones (documents or work)
   // first, by importance, then the rest, shown only under the pointer.
   readonly property var labelSpots: Memory.labelSpots(cityList.map(function(c, k) {
-    var p = Memory.citySlot(k, cityList.length, planetR)
+    var p = cityPlaces[k]
     var shown = c.docs >= 2 || c.working
     return { x: p.x, y: p.y, extent: Memory.cityExtent(c.gb), w: c.name.length * 6 + 8, h: 14,
              rank: (shown ? -1000 : 0) - c.importance }
@@ -56,7 +58,8 @@ Item {
   function cityPoint(id) {
     var k = indexOf(cityList, id)
     if (k < 0 || !anchor) return null
-    var p = Memory.citySlot(k, cityList.length, planetR)
+    var p = cityPlaces[k]
+    if (!p) return null
     return { x: anchor.x + p.x, y: anchor.y + p.y }
   }
 
@@ -124,7 +127,7 @@ Item {
       id: city
       required property var modelData
       required property int index
-      readonly property var slot: Memory.citySlot(index, root.cityList.length, root.planetR)
+      readonly property var slot: root.cityPlaces[index] || ({ x: 0, y: 0 })
       readonly property real extent: Memory.cityExtent(modelData.gb)
       readonly property string tint: Memory.tint(modelData.language, modelData.status)
       readonly property int seed: Memory.hash(modelData.id)

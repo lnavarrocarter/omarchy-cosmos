@@ -135,6 +135,7 @@ omarchy-shell lnavarrocarter.cosmos episode <id|random> # reproduce uno ahora
 omarchy-shell lnavarrocarter.cosmos click dog           # dog, cat o astronaut
 omarchy-shell lnavarrocarter.cosmos event idle          # simula un evento (ver abajo)
 omarchy-shell lnavarrocarter.cosmos rocket              # lanza el cohete de la hora
+omarchy-shell lnavarrocarter.cosmos planetEvent auto    # el gran momento del planeta ahora (o uno: eruption, hurricane…)
 omarchy-shell lnavarrocarter.cosmos preview             # vista del salvapantallas (stop la termina)
 omarchy-shell lnavarrocarter.cosmos showcase 60         # la escena sobre tus ventanas, sin reloj, para grabar
 omarchy-shell lnavarrocarter.cosmos status              # versión, zonas, lecturas y opciones
@@ -167,6 +168,10 @@ copia al lugar nuevo.)
 | `seed` | cambia la disposición inicial |
 | `weather`, `weatherSeconds` | lecturas de CPU, RAM y GPU, y cada cuánto se toman |
 | `dayCycle`, `sunrise`, `sunset` | sol y luna; horas como `"HH:MM"` (por defecto 06:35 y 20:40) |
+| `planetSpin`, `spinMinutes` | el planeta gira, una vuelta completa cada `spinMinutes` (40 por defecto) |
+| `planetFx` | vida propia según el estilo del planeta: nubes y reflejo del sol en los océanos, volcanes en erupción en la lava, aurora y destellos en el hielo, polvo e impactos en la roca, destellos de prisma en el cristal, balizas y chispas en la forja |
+| `planetEvents`, `planetEventEvery` | de vez en cuando, un gran momento del planeta (segundos entre uno y otro, 180–420 por defecto): supertormenta, huracán, erupción, géiser, lluvia de meteoritos, resonancia o sobrecarga |
+| `couriers` | lanzaderas y cohetes viajan entre el planeta, la isla y la estación, cruzando monitores (o entre el lugar principal y sus acompañantes en una sola pantalla); un gran momento del planeta hace salir la lanzadera de la estación, que además lo apunta con un reflector, y en la isla se dan cuenta |
 | `hourlyRocket` | un cohete cada hora |
 | `warp` | las estrellas se estiran al cambiar de escritorio |
 | `screensaver`, `marathon` | la escena como salvapantallas; episodios seguidos mientras se muestra |

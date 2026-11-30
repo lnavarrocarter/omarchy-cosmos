@@ -132,6 +132,7 @@ omarchy-shell lnavarrocarter.cosmos episode <id|random> # play one now
 omarchy-shell lnavarrocarter.cosmos click dog           # dog, cat or astronaut
 omarchy-shell lnavarrocarter.cosmos event idle          # simulate an event (see below)
 omarchy-shell lnavarrocarter.cosmos rocket              # launch the hourly rocket now
+omarchy-shell lnavarrocarter.cosmos planetEvent auto    # the planet's big moment now (or name one: eruption, hurricane…)
 omarchy-shell lnavarrocarter.cosmos preview             # screensaver preview (stop to end)
 omarchy-shell lnavarrocarter.cosmos showcase 60         # scene over your windows, no clock, for recording
 omarchy-shell lnavarrocarter.cosmos status              # version, zones, readings, options
@@ -163,6 +164,10 @@ updates and reinstalls never touch it and edits apply on save. `config.example.j
 | `seed` | changes the starting layout |
 | `weather`, `weatherSeconds` | CPU, RAM and GPU readings, and how often to take them |
 | `dayCycle`, `sunrise`, `sunset` | sun and moon; times as `"HH:MM"` (default 06:35 and 20:40) |
+| `planetSpin`, `spinMinutes` | the planet turns, a full turn every `spinMinutes` (default 40) |
+| `planetFx` | life on the planet to suit its style: clouds and sun glint on oceans, erupting vents on lava, aurora and sparkle on ice, dust and impacts on rock, prism glints on crystal, beacons and sparks on the forge |
+| `planetEvents`, `planetEventEvery` | a big planet moment now and then (seconds between, default 180–420): superstorm, hurricane, eruption, geyser, meteor shower, resonance or overload |
+| `couriers` | shuttles and rockets travel between the planet, the island and the station, across monitors (or between the main place and its companions on one screen); a big planet moment sends the station's shuttle out, the station turns a searchlight on it and the island notices |
 | `hourlyRocket` | a rocket every hour |
 | `warp` | stars streak when you switch workspace |
 | `screensaver`, `marathon` | the scene as screensaver; back-to-back episodes while it shows |

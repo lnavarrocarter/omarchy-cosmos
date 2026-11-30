@@ -46,6 +46,15 @@
   "warp": true,
   "screensaver": true,
   "dayCycle": true,
+  "planetSpin": true,
+  "spinMinutes": 40,
+  "planetFx": true,
+  "planetEvents": true,
+  "planetEventEvery": [
+    180,
+    420
+  ],
+  "couriers": true,
   "sunrise": "06:35",
   "sunset": "20:40",
   "hourlyRocket": true,
