@@ -5,13 +5,13 @@ solo panorama.**
 
 [English](README.md) · [Sitio web](https://lnavarrocarter.github.io/omarchy-cosmos/)
 
-![Cosmos en tres monitores: el perro sale a pelear contra piratas](docs/three-screens.gif)
+![Cosmos en tres monitores: el perro sale a pelear contra piratas, y luego el planeta se sobrecarga y la estación lo alumbra con su reflector](docs/three-screens.gif)
 
 Una sola simulación mueve todas las pantallas. Rocas, gatos espaciales, satélites y cometas conservan su impulso al
 pasar de un monitor a otro y se curvan con la gravedad del planeta. Un astronauta náufrago vive en una isla flotante con
 un gato y un perro. Cada pocos minutos ocurre una historia corta en algún punto del panorama: hay 107.
 
-![Un monitor: el gato persigue al perro alrededor de la isla](docs/one-screen.gif)
+![Un monitor: el gato persigue al perro en la isla, con el planeta y la estación como compañeros](docs/one-screen.gif)
 
 ## Instalación
 
@@ -59,7 +59,7 @@ Las zonas se asignan a los monitores de izquierda a derecha:
 Cada episodio solo ocurre donde existe su zona: con una pantalla verás los de la isla y los del cielo.
 Para dejar Cosmos solo en algunos monitores, ponlos en `monitors`.
 
-![Dos monitores: un ovni abduce una vaca junto al planeta](docs/two-screens.gif)
+![Dos monitores: un ovni abduce una vaca junto al planeta que gira](docs/two-screens.gif)
 
 ### Episodios
 
