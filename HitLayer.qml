@@ -7,7 +7,7 @@ import "memory.js" as Memory
 // hangars 0-3, billboard 4, ships 5-8, moons 9-16, the castaway island 17,
 // and on it the dog 18, the cat 19 and the astronaut 20, then drifting rocks
 // 21-28 you can drag and throw, and the memory scene's cities on the planet
-// 29-48.
+// 29-48, then what a story waits for you to click or drag 49-50.
 Item {
   id: layer
 
@@ -19,7 +19,7 @@ Item {
 
   function hitItem(i) { return [h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19, h20,
     h21, h22, h23, h24, h25, h26, h27, h28, h29, h30, h31, h32, h33, h34, h35, h36, h37, h38, h39, h40, h41, h42, h43,
-    h44, h45, h46, h47, h48][i] || null }
+    h44, h45, h46, h47, h48, h49, h50][i] || null }
 
   // ---------------------------------------------------- memory scene cities
   readonly property int firstCity: 29
@@ -186,9 +186,10 @@ Item {
         : sim.scene === "sleep" ? [0, -30, 64, 40] : [-42, -60, 48, 64]
       // On a round home they stand lower, on the curve (looks.js ground).
       var lift = Looks.ground(sim.look.home, 192 + box[0] + box[2] / 2).dy
+      var asked = sim.storyAction() === "choose" && sim.story.wait.choose.indexOf(who) >= 0
       return place(home.x + box[0], ground + box[1] + lift, box[2], box[3], {
         target: "click:" + who, title: strings.t(who + ".title"),
-        lines: [strings.t(sim.episode ? "island.busy" : who + ".click")]
+        lines: [strings.t(asked ? sim.story.wait.hint + "." + who : sim.episode ? "island.busy" : who + ".click")]
       })
     }
     if (slot === 17) {
@@ -200,6 +201,18 @@ Item {
       return place(isle.x - 190, isle.y - 130, 380, 170, {
         target: "episode", title: strings.t("island.title"),
         lines: [strings.t(sim.episode ? "island.busy" : "island.click")]
+      })
+    }
+    if (slot === 49 || slot === 50) {
+      // A story waiting for a click on something, or for you to drag it.
+      var cue = sim.storyCue()
+      var hits = cue ? cue.targets.filter(function(x) { return x.kind === "click" || x.kind === "drag" }) : []
+      var hit = hits[slot - 49]
+      if (!hit) return none
+      var side = hit.held ? 420 : Math.max(90, Math.round(hit.r * 2))
+      return place(hit.x - side / 2, hit.y - side / 2, side, side, {
+        grab: hit.kind === "drag", bodyId: "story", target: hit.kind === "click" ? "story:" + hit.id : "",
+        title: strings.t("story." + sim.story.id + ".title"), lines: [strings.t(cue.hint)]
       })
     }
     if (slot >= firstCity && slot < firstCity + maxCities) {
@@ -276,13 +289,16 @@ Item {
   HitBox { id: h46; slot: 46; host: layer }
   HitBox { id: h47; slot: 47; host: layer }
   HitBox { id: h48; slot: 48; host: layer }
+  HitBox { id: h49; slot: 49; host: layer }
+  HitBox { id: h50; slot: 50; host: layer }
 
   // Tooltip for whatever the pointer is over.
   // It fades and grows in, and keeps what it said while it fades out.
   Rectangle {
     id: tip
     readonly property var live: { layer.sim.frame; return layer.hoverSlot >= 0 ? layer.geomFor(layer.hoverSlot) : layer.none }
-    readonly property bool on: layer.hoverSlot >= 0 && live.w > 0 && !layer.sim.heldRock
+    // A story's own hint already says what to do with what it waits for.
+    readonly property bool on: layer.hoverSlot >= 0 && layer.hoverSlot < 49 && live.w > 0 && !layer.sim.heldRock
     property var g: layer.none
     onLiveChanged: if (live.w > 0) g = live
     opacity: on ? 1 : 0

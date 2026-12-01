@@ -177,5 +177,20 @@
   "status.idea": "idea",
   "status.archived": "archivado",
   "form.moon": "luna",
-  "form.satellite": "satélite"
+  "form.satellite": "satélite",
+  "story.blackHole.title": "El perro y el agujero negro",
+  "story.blackHole.cue": "Algo diminuto flota ahí… tócalo",
+  "story.blackHole.drag": "¡Arrastra al perro de vuelta a la isla!",
+  "story.blackHole.choose": "¿Quién cierra el agujero negro?",
+  "story.blackHole.choose.cat": "El gato: un ovillo debería bastar",
+  "story.blackHole.choose.astronaut": "El astronauta: a un frasco con él",
+  "story.blackHole.end.yarn": "El tapón de lana",
+  "story.blackHole.end.jar": "Un agujero negro en un frasco",
+  "story.blackHole.end.drift": "Se fue con hambre",
+  "story.blackHole.end.spit": "Lo escupió de vuelta",
+  "story.found": "Nuevo final: %1",
+  "story.again": "Final: %1",
+  "story.count": "%1 de %2 finales encontrados",
+  "studio.stories": "Historias",
+  "studio.hint.stories": "Historias interactivas que se desbloquean al jugar con la isla"
 }

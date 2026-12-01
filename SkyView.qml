@@ -422,6 +422,7 @@ Item {
     FleetView { sim: view.sim; viewRef: view; strings: strings }
     EpisodeView { sim: view.sim; viewRef: view }
     RocketView { sim: view.sim; viewRef: view }
+    StoryCue { sim: view.sim; viewRef: view; strings: strings }
   }
 
   // Warp streaks, drawn only while a jump is under way.

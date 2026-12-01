@@ -177,5 +177,20 @@
   "status.idea": "idea",
   "status.archived": "archived",
   "form.moon": "moon",
-  "form.satellite": "satellite"
+  "form.satellite": "satellite",
+  "story.blackHole.title": "The dog and the black hole",
+  "story.blackHole.cue": "Something tiny is floating there… click it",
+  "story.blackHole.drag": "Drag the dog back to the island!",
+  "story.blackHole.choose": "Who closes the black hole?",
+  "story.blackHole.choose.cat": "The cat: a ball of yarn should do it",
+  "story.blackHole.choose.astronaut": "The astronaut: into a jar with it",
+  "story.blackHole.end.yarn": "The yarn plug",
+  "story.blackHole.end.jar": "A black hole in a jar",
+  "story.blackHole.end.drift": "It left hungry",
+  "story.blackHole.end.spit": "Spat back out",
+  "story.found": "New ending: %1",
+  "story.again": "Ending: %1",
+  "story.count": "%1 of %2 endings found",
+  "studio.stories": "Stories",
+  "studio.hint.stories": "Interactive stories that unlock as you play with the island"
 }

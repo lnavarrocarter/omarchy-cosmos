@@ -299,6 +299,7 @@ Item {
             SwitchRow { st: studio; key: "planetFx"; label: strings.t("studio.planetFx"); hint: strings.t("studio.hint.planetFx") }
             SwitchRow { st: studio; key: "planetEvents"; label: strings.t("studio.planetEvents"); hint: strings.t("studio.hint.planetEvents"); enabledRow: studio.cfg.planetFx !== false }
             SwitchRow { st: studio; key: "couriers"; label: strings.t("studio.couriers"); hint: strings.t("studio.hint.couriers") }
+            SwitchRow { st: studio; key: "stories"; label: strings.t("studio.stories"); hint: strings.t("studio.hint.stories") }
             SwitchRow { st: studio; key: "hourlyRocket"; label: strings.t("studio.hourlyRocket") }
             SwitchRow { st: studio; key: "throwRocks"; label: strings.t("studio.throwRocks"); hint: strings.t("studio.hint.throwRocks") }
             SwitchRow { st: studio; key: "weather"; label: strings.t("studio.weather"); hint: strings.t("studio.hint.weather") }

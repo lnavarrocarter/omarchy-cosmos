@@ -187,6 +187,62 @@ metal, `A`/`a` azul, `Q` cian. `colors` agrega letras propias:
 núcleo (`astronaut`, `dog`, `cat`, `fish`, `cow`, `ufo0`, `pirate`, `whale`,
 `shuttle`, `rocket`…) se pueden usar por nombre.
 
+## Historias
+
+Una historia encadena episodios en capítulos que **esperan lo que hagas**.
+Va en orden: condiciones → algo brilla y espera tu clic → etapas → decisión
+final, y cada decisión lleva a otro final. Las historias están en
+`stories.js` y sus capítulos son episodios normales del pack
+`episodes/stories.js`, con `manual: true` para que nunca salgan al azar.
+
+```js
+{
+  id: "blackHole",
+  unlock: { clicks: { dog: 3 } },   // clics en el perro desde la última vez
+  cooldown: 1800,                     // segundos antes de que pueda volver
+  start: "cue",
+  endings: ["yarn", "jar", "drift", "spit"],
+  stages: {
+    cue:  { episode: "bhCue",
+            wait: { at: 2.5, loop: [2.5, 5], within: 180, click: "hole", hint: "story.blackHole.cue" },
+            next: { ok: "grow", timeout: "fizzle" } },
+    grow: { episode: "bhGrow",
+            wait: { at: 7, loop: [7, 9], within: 16, drag: "dog", carry: ["help"],
+                    pull: { to: "hole", speed: [8, 40] }, drop: { x: 0, y: -30, r: 170 },
+                    hint: "story.blackHole.drag" },
+            next: { ok: "saved", timeout: "sucked" } },
+    saved: { episode: "bhSaved",
+             wait: { at: 5, loop: [5, 7], within: 15, choose: ["cat", "astronaut"], hint: "story.blackHole.choose" },
+             next: { cat: "yarn", astronaut: "jar", timeout: "drift" } },
+    yarn: { episode: "bhYarn", end: "yarn" }
+    // ...
+  }
+}
+```
+
+- **`wait`**: al llegar a `at` el episodio repite el tramo `loop` hasta que
+  actúes o pasen `within` segundos (`timeout`).
+  - `click: "<actor>"`: tocar ese actor del episodio (`next.ok`).
+  - `drag: "<actor>"`: arrastrarlo hasta `drop` (relativo a la isla). Con `pull`, mientras no lo
+    sostengas se desliza hacia otro actor, cada vez más rápido; si lo alcanza es `timeout`. `carry`
+    son actores que se mueven con él (un texto encima).
+  - `choose: ["cat", "astronaut"]`: tocar uno de los personajes de la isla; `next` tiene una salida por cada uno.
+- **`hint`** es una clave de `i18n/*.json`; en `choose` se usa además `<hint>.<personaje>` para el tooltip de cada uno.
+- **`end`** cierra la historia con ese final (`""` es ninguno: la dejaste pasar).
+- Cada capítulo empieza donde terminó el anterior: escríbelos con las mismas posiciones.
+- El progreso (contadores, última vez, finales encontrados) se guarda en `~/.config/cosmos/stories.json`.
+- Los textos de cada final van en `story.<id>.end.<final>`, y el título en `story.<id>.title`.
+
+```bash
+omarchy-shell lnavarrocarter.cosmos story blackHole        # empezarla ya, sin condiciones
+omarchy-shell lnavarrocarter.cosmos storyStep ok|timeout|cat|astronaut   # resolver la espera actual (pruebas)
+omarchy-shell lnavarrocarter.cosmos stories                # finales encontrados por historia
+omarchy-shell lnavarrocarter.cosmos storyReset             # olvidar el progreso
+```
+
+`node --test tests/stories.test.js` revisa que cada etapa exista, que los
+actores que se esperan estén en su capítulo y que todos los finales se puedan alcanzar.
+
 ## Catálogo: 100 ideas
 
 Las 100 están hechas (✅). En negrita, las primeras; con `id`, las demás. Pruébalas con
