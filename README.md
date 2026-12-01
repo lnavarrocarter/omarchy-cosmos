@@ -4,13 +4,13 @@
 
 [Español](README.es.md) · [Website](https://lnavarrocarter.github.io/omarchy-cosmos/)
 
-![Cosmos across three monitors: the dog flies out to fight pirates](docs/three-screens.gif)
+![Cosmos across three monitors: the dog flies out to fight pirates, then the planet overloads and the station turns its searchlight on it](docs/three-screens.gif)
 
 One simulation drives every screen. Rocks, space cats, satellites and comets keep their momentum as they cross from one
 monitor to the next and bend around the planet's gravity. A castaway astronaut lives on a floating island with a cat and
 a dog. Every few minutes a short story plays somewhere in the panorama: there are 107 of them.
 
-![One monitor: the cat chases the dog around the island](docs/one-screen.gif)
+![One monitor: the cat chases the dog around the island, with the planet and the station as companions](docs/one-screen.gif)
 
 ## Install
 
@@ -57,7 +57,7 @@ Zones are assigned to monitors from left to right:
 Episodes only play where their zone exists, so with one screen you get the island and sky stories.
 To keep Cosmos on some monitors only, list them in `monitors`.
 
-![Two monitors: a UFO abducts a cow next to the planet](docs/two-screens.gif)
+![Two monitors: a UFO abducts a cow next to the turning planet](docs/two-screens.gif)
 
 ### Episodes
 
