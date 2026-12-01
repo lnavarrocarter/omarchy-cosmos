@@ -35,13 +35,43 @@ test("every chapter draws at the start, at its wait and at its end", () => {
 })
 
 test("the waiting actors are drawn while the chapter waits", () => {
-  const s = St.get("blackHole")
-  for (const name in s.stages) {
-    const st = s.stages[name], w = st.wait
-    if (!w) continue
-    const ids = E.state(st.episode, St.loopTime(w, 0.3), ctx).actors.map((a) => a.id)
-    for (const want of [w.click, w.drag, w.pull && w.pull.to].filter(Boolean)) assert.ok(ids.includes(want), name + " " + want)
-  }
+  for (const s of St.STORIES)
+    for (const name in s.stages) {
+      const st = s.stages[name], w = st.wait
+      if (!w) continue
+      const ids = E.state(st.episode, St.loopTime(w, 0.3), ctx).actors.map((a) => a.id)
+      const actors = (w.choose || []).filter((c) => !St.CHARACTERS.includes(c))
+      for (const want of [w.click, w.drag, w.pull && w.pull.to, ...actors].filter(Boolean))
+        assert.ok(ids.includes(want), s.id + "." + name + " " + want)
+    }
+})
+
+test("the evil cat unlocks with the cat's clicks, not the dog's", () => {
+  let p = St.bump(St.bump(St.bump(St.progress(null), "dog"), "dog"), "dog")
+  assert.equal(St.ready(St.get("evilCat"), p, 0), false)
+  p = St.bump(St.bump(St.bump(p, "cat"), "cat"), "cat")
+  assert.equal(St.ready(St.get("evilCat"), p, 0), true)
+  // Starting the cat's story leaves the dog's count alone.
+  assert.equal(St.begin(p, "evilCat", 0).counts.dog, 3)
+})
+
+test("the evil cat: the book or the dog breaks the spell, or it falls asleep", () => {
+  const s = St.get("evilCat")
+  assert.equal(St.after(s, "spell", "ok"), "distract")
+  assert.equal(St.after(s, "spell", "timeout"), "vanish")
+  assert.equal(St.after(s, "distract", "book"), "closed")
+  assert.equal(St.after(s, "distract", "dog"), "lick")
+  assert.equal(St.after(s, "distract", "timeout"), "nap")
+})
+
+test("the evil cat wears its outfit over the island's cat", () => {
+  const at = (id, e) => E.state(id, e, ctx).actors.map((a) => a.id)
+  const ids = at("ecSpell", 8)
+  assert.ok(ids.indexOf("cape") < ids.indexOf("cat") && ids.indexOf("cat") < ids.indexOf("eyes"))
+  assert.equal(E.state("ecSpell", 8, ctx).hide.cat, true)
+  // Back to normal once the spell is broken.
+  assert.ok(!at("ecClosed", 5).includes("cape"))
+  assert.ok(!at("ecLick", 6).includes("hat"))
 })
 
 test("unlocks after three clicks on the dog, then cools down", () => {

@@ -192,5 +192,14 @@
   "story.again": "Ending: %1",
   "story.count": "%1 of %2 endings found",
   "studio.stories": "Stories",
-  "studio.hint.stories": "Interactive stories that unlock as you play with the island"
+  "studio.hint.stories": "Interactive stories that unlock as you play with the island",
+  "story.evilCat.title": "The evil cat",
+  "story.evilCat.cue": "A strange book is glowing on the sand… click it",
+  "story.evilCat.drag": "Throw the yarn at the cat to distract it!",
+  "story.evilCat.choose": "How do you turn it back to normal?",
+  "story.evilCat.choose.dog": "The dog: a big lick should do it",
+  "story.evilCat.end.book": "Book closed, spell broken",
+  "story.evilCat.end.lick": "The magic lick",
+  "story.evilCat.end.nap": "Evil is tiring",
+  "story.evilCat.end.duck": "The astronaut duck"
 }

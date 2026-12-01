@@ -169,7 +169,7 @@ updates and reinstalls never touch it and edits apply on save. `config.example.j
 | `planetFx` | life on the planet to suit its style: clouds and sun glint on oceans, erupting vents on lava, aurora and sparkle on ice, dust and impacts on rock, prism glints on crystal, beacons and sparks on the forge |
 | `planetEvents`, `planetEventEvery` | a big planet moment now and then (seconds between, default 180–420): superstorm, hurricane, eruption, geyser, meteor shower, resonance or overload |
 | `couriers` | shuttles and rockets travel between the planet, the island and the station, across monitors (or between the main place and its companions on one screen); a big planet moment sends the station's shuttle out, the station turns a searchlight on it and the island notices |
-| `stories` | interactive stories: click the dog a few times and something tiny starts floating near the island. Click it, then drag the dog away from the black hole and choose who closes it; every choice has its own ending, and the ones you found are kept |
+| `stories` | interactive stories that unlock as you play: click the dog a few times and a tiny black hole appears (drag the dog away from it, then choose who closes it); click the cat a few times and a spell book glows on the sand (throw the yarn to stop the evil cat's spell, then break it). Every choice has its own ending, and the ones you found are kept |
 | `hourlyRocket` | a rocket every hour |
 | `warp` | stars streak when you switch workspace |
 | `screensaver`, `marathon` | the scene as screensaver; back-to-back episodes while it shows |

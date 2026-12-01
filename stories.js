@@ -16,7 +16,7 @@
 //             click: "hole"                         // click an episode actor
 //           | drag: "dog", pull: { to: "hole", speed: [8, 40] }, drop: { x: 0, y: -20, r: 160 },
 //             carry: ["help"]                       // actors that move with the dragged one
-//           | choose: ["cat", "astronaut"],         // click an island character
+//           | choose: ["cat", "book"],              // click an island character or an episode actor
 //             hint: "story.blackHole.drag" },
 //     next: { ok: "saved", timeout: "sucked", cat: "...", astronaut: "..." } }
 //   { episode: "bhYarn", end: "yarn" }              // "" ends with no ending (missed)
@@ -47,8 +47,37 @@ var STORIES = [
       jar: { episode: "bhJar", end: "jar" },
       drift: { episode: "bhDrift", end: "drift" }
     }
+  },
+  {
+    id: "evilCat",
+    title: "El gato malvado",
+    unlock: { clicks: { cat: 3 } },
+    cooldown: 1800,
+    start: "cue",
+    endings: ["book", "lick", "nap", "duck"],
+    stages: {
+      cue: { episode: "ecCue",
+        wait: { at: 2, loop: [2, 5], within: 180, click: "book", hint: "story.evilCat.cue" },
+        next: { ok: "spell", timeout: "fizzle" } },
+      fizzle: { episode: "ecFizzle", end: "" },
+      spell: { episode: "ecSpell",
+        wait: { at: 8, loop: [8, 10], within: 12, drag: "yarn", drop: { x: 100, y: -110, r: 75 },
+                hint: "story.evilCat.drag" },
+        next: { ok: "distract", timeout: "vanish" } },
+      vanish: { episode: "ecVanish", end: "duck" },
+      distract: { episode: "ecDistract",
+        wait: { at: 6, loop: [6, 8], within: 15, choose: ["book", "dog"], hint: "story.evilCat.choose" },
+        next: { book: "closed", dog: "lick", timeout: "nap" } },
+      closed: { episode: "ecClosed", end: "book" },
+      lick: { episode: "ecLick", end: "lick" },
+      nap: { episode: "ecNap", end: "nap" }
+    }
   }
 ]
+
+// The island's own characters (Castaway.qml); anything else a story names
+// is an actor of its episode.
+var CHARACTERS = ["dog", "cat", "astronaut"]
 
 var _byId = null
 function get(id) {
@@ -196,6 +225,12 @@ function problems(Episodes) {
       if (w.click && ids.indexOf(w.click) < 0) out.push(where + ": click target " + w.click + " not in " + st.episode)
       if (w.drag && ids.indexOf(w.drag) < 0) out.push(where + ": drag target " + w.drag + " not in " + st.episode)
       if (w.pull && ids.indexOf(w.pull.to) < 0) out.push(where + ": pull target " + w.pull.to + " not in " + st.episode)
+      if (w.drag && !w.drop) out.push(where + ": drag without a drop zone")
+      ;(w.choose || []).forEach(function(c) {
+        if (CHARACTERS.indexOf(c) < 0 && ids.indexOf(c) < 0) out.push(where + ": choice " + c + " not in " + st.episode)
+        var hide = ep.island && ep.island.hide && ep.island.hide[c]
+        if (hide && w.at >= hide[0] && w.at < hide[1]) out.push(where + ": choice " + c + " is hidden while waiting")
+      })
       var outs = w.choose ? w.choose.concat(["timeout"]) : ["ok", "timeout"]
       outs.forEach(function(o) {
         var nx = st.next && st.next[o]
@@ -208,6 +243,6 @@ function problems(Episodes) {
 }
 
 if (typeof module !== "undefined")
-  module.exports = { STORIES: STORIES, get: get, ids: ids, stage: stage, progress: progress, bump: bump, ready: ready,
+  module.exports = { STORIES: STORIES, CHARACTERS: CHARACTERS, get: get, ids: ids, stage: stage, progress: progress, bump: bump, ready: ready,
     nextReady: nextReady, begin: begin, finish: finish, summary: summary, loopTime: loopTime, action: action,
     pull: pull, dropped: dropped, after: after, problems: problems }

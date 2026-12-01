@@ -13,6 +13,7 @@
 .import "episodes/sky3.js" as PackSky3
 .import "episodes/dates2.js" as PackDates2
 .import "episodes/stories.js" as PackStories
+.import "episodes/stories2.js" as PackStories2
 
 // Episode engine. An episode is plain data (see EPISODES.md): actors that
 // follow keyframed paths, plus shots, blasts, particles, ropes and beams.
@@ -30,7 +31,7 @@
 // episodes use as "$agentName" / "$agentColor" in texts and colours.
 
 var PACKS = [PackIsland, PackPlanet, PackStation, PackSky, PackSeasonal, PackEvents, PackClicks,
-  PackIsland2, PackPlanet2, PackStation2, PackSky2, PackSky3, PackDates2, PackStories]
+  PackIsland2, PackPlanet2, PackStation2, PackSky2, PackSky3, PackDates2, PackStories, PackStories2]
 
 // Slots EpisodeView has for each kind of thing; state() never exceeds them.
 var LIMITS = { actors: 16, shots: 16, flashes: 16, particles: 64, ropes: 3, beams: 2 }

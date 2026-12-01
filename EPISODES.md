@@ -226,10 +226,20 @@ final, y cada decisión lleva a otro final. Las historias están en
   - `drag: "<actor>"`: arrastrarlo hasta `drop` (relativo a la isla). Con `pull`, mientras no lo
     sostengas se desliza hacia otro actor, cada vez más rápido; si lo alcanza es `timeout`. `carry`
     son actores que se mueven con él (un texto encima).
-  - `choose: ["cat", "astronaut"]`: tocar uno de los personajes de la isla; `next` tiene una salida por cada uno.
+  - `choose: ["cat", "astronaut"]`: tocar uno de los personajes de la isla (`dog`, `cat`, `astronaut`) o un
+    actor del capítulo (`["book", "dog"]`); `next` tiene una salida por cada uno. Un personaje que el
+    capítulo esconde no se puede elegir.
 - **`hint`** es una clave de `i18n/*.json`; en `choose` se usa además `<hint>.<personaje>` para el tooltip de cada uno.
 - **`end`** cierra la historia con ese final (`""` es ninguno: la dejaste pasar).
 - Cada capítulo empieza donde terminó el anterior: escríbelos con las mismas posiciones.
+- Para disfrazar a un personaje sin perder sus colores, escóndelo con `island.hide` y dibújalo
+  con su sprite (`catSit`, `dog`, `astronaut`) más piezas que lo montan con `on` (la capa del gato
+  malvado va antes en `actors` para quedar detrás; el sombrero y los ojos, después).
+
+| historia | se desbloquea | finales |
+| --- | --- | --- |
+| `blackHole`, el perro y el agujero negro | 3 clics en el perro | tapón de lana, frasco, se fue con hambre, lo escupió |
+| `evilCat`, el gato malvado | 3 clics en el gato | libro cerrado, lengüetazo, ser malvado cansa, astronauta pato |
 - El progreso (contadores, última vez, finales encontrados) se guarda en `~/.config/cosmos/stories.json`.
 - Los textos de cada final van en `story.<id>.end.<final>`, y el título en `story.<id>.title`.
 

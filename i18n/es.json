@@ -192,5 +192,14 @@
   "story.again": "Final: %1",
   "story.count": "%1 de %2 finales encontrados",
   "studio.stories": "Historias",
-  "studio.hint.stories": "Historias interactivas que se desbloquean al jugar con la isla"
+  "studio.hint.stories": "Historias interactivas que se desbloquean al jugar con la isla",
+  "story.evilCat.title": "El gato malvado",
+  "story.evilCat.cue": "Un libro raro brilla en la arena… tócalo",
+  "story.evilCat.drag": "¡Lánzale el ovillo al gato para distraerlo!",
+  "story.evilCat.choose": "¿Cómo lo devuelves a la normalidad?",
+  "story.evilCat.choose.dog": "El perro: un buen lengüetazo debería bastar",
+  "story.evilCat.end.book": "Libro cerrado, hechizo roto",
+  "story.evilCat.end.lick": "El lengüetazo mágico",
+  "story.evilCat.end.nap": "Ser malvado cansa",
+  "story.evilCat.end.duck": "El astronauta pato"
 }

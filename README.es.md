@@ -173,7 +173,7 @@ copia al lugar nuevo.)
 | `planetFx` | vida propia según el estilo del planeta: nubes y reflejo del sol en los océanos, volcanes en erupción en la lava, aurora y destellos en el hielo, polvo e impactos en la roca, destellos de prisma en el cristal, balizas y chispas en la forja |
 | `planetEvents`, `planetEventEvery` | de vez en cuando, un gran momento del planeta (segundos entre uno y otro, 180–420 por defecto): supertormenta, huracán, erupción, géiser, lluvia de meteoritos, resonancia o sobrecarga |
 | `couriers` | lanzaderas y cohetes viajan entre el planeta, la isla y la estación, cruzando monitores (o entre el lugar principal y sus acompañantes en una sola pantalla); un gran momento del planeta hace salir la lanzadera de la estación, que además lo apunta con un reflector, y en la isla se dan cuenta |
-| `stories` | historias interactivas: toca al perro algunas veces y algo diminuto empieza a flotar cerca de la isla. Tócalo, arrastra al perro lejos del agujero negro y elige quién lo cierra; cada decisión tiene su final, y los que encuentras se guardan |
+| `stories` | historias interactivas que se desbloquean al jugar: toca al perro algunas veces y aparece un agujero negro diminuto (arrastra al perro lejos de él y elige quién lo cierra); toca al gato algunas veces y un libro de hechizos brilla en la arena (lánzale el ovillo al gato malvado para frenar su hechizo y luego rómpelo). Cada decisión tiene su final, y los que encuentras se guardan |
 | `hourlyRocket` | un cohete cada hora |
 | `warp` | las estrellas se estiran al cambiar de escritorio |
 | `screensaver`, `marathon` | la escena como salvapantallas; episodios seguidos mientras se muestra |

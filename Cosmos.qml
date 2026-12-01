@@ -902,7 +902,7 @@ Item {
       return
     }
     var since = t - story.waitStart
-    if (w.drag && story.pos && !story.held) {
+    if (w.drag && w.pull && story.pos && !story.held) {
       var to = actorPos(episodeState, w.pull.to)
       if (to) {
         var p = Stories.pull(story.pos, to, w, since, dt)
@@ -916,7 +916,9 @@ Item {
   function storyAction() { return story && story.waiting ? Stories.action(story.wait) : "" }
 
   function storyClick(id) {
-    if (storyAction() === "click" && story.wait.click === id) resolveStory("ok")
+    var act = storyAction()
+    if (act === "click" && story.wait.click === id) resolveStory("ok")
+    else if (act === "choose" && story.wait.choose.indexOf(id) >= 0) resolveStory(id)
   }
 
   // A character clicked while the story asks who helps.
@@ -971,9 +973,16 @@ Item {
       var isle = Episodes.anchor({ zone: "island" }, episodeCtx())
       out.drop = { x: isle.x + (w.drop.x || 0), y: isle.y + (w.drop.y || 0), r: w.drop.r || 120 }
     }
+    // A choice is an island character (its own click box) or an actor of
+    // the chapter (clicked like any story target).
     if (w.choose) w.choose.forEach(function(who) {
-      var p = characterSpot(who)
-      if (p) out.targets.push({ kind: "choose", id: who, x: p.x, y: p.y, r: 38 })
+      if (Stories.CHARACTERS.indexOf(who) >= 0) {
+        var p = characterSpot(who)
+        if (p) out.targets.push({ kind: "choose", id: who, x: p.x, y: p.y, r: 38 })
+      } else {
+        var a = actorPos(episodeState, who)
+        if (a) out.targets.push({ kind: "click", id: who, x: a.x, y: a.y, r: 46 })
+      }
     })
     return out
   }
