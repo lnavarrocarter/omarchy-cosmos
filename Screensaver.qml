@@ -60,6 +60,7 @@ Item {
     function story(name: string): string { return saver.sim.startStory(name, true) ? name : "unavailable" }
     function stories(): string { return Stories.summary(saver.sim.storyProgress) }
     function storyStep(outcome: string): string { return saver.sim.storyAction() ? (saver.sim.resolveStory(outcome), saver.sim.story ? saver.sim.story.stage : "done") : "not waiting" }
+    function storyPress(): string { return saver.sim.storyMash() ? "pressed" : "not waiting" }
     function storyReset(): string { saver.sim.storyProgress = Stories.progress(null); saver.sim.saveStories(); return "reset" }
     function studio(): void { saver.sim.toggleStudio() }
     function studioTab(tab: string): void { saver.sim.openStudio(["scene", "world", "crew", "fleet"].indexOf(tab) >= 0 ? tab : "scene") }

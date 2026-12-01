@@ -36,6 +36,12 @@ Item {
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
+  // A story waiting for you to press SPACE again and again (the window only
+  // takes the keyboard then; see Cosmos.qml).
+  Keys.onPressed: (event) => {
+    if ((event.key === Qt.Key_Space || event.key === Qt.Key_Return) && view.sim && view.sim.storyMash()) event.accepted = true
+  }
+
   function hitItem(i) { return hits.hitItem(i) }
 
   // Warp: switching workspace on this monitor streaks its stars in the

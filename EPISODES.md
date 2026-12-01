@@ -190,6 +190,11 @@ núcleo (`astronaut`, `dog`, `cat`, `fish`, `cow`, `ufo0`, `pirate`, `whale`,
 ## Historias
 
 Una historia encadena episodios en capítulos que **esperan lo que hagas**.
+Cada historia vive en una zona (`zone`: `island`, `station` o `planet`), que
+tiene que ser el lugar grande de alguna pantalla. Se desbloquea con clics en
+los personajes (`unlock: { clicks: { dog: 3 } }`) o al azar
+(`unlock: { chance: true }`): cuando toca un episodio, hay un 30 % de que en
+su lugar aparezca una historia al azar cuyo `cooldown` ya pasó.
 Va en orden: condiciones → algo brilla y espera tu clic → etapas → decisión
 final, y cada decisión lleva a otro final. Las historias están en
 `stories.js` y sus capítulos son episodios normales del pack
@@ -226,6 +231,10 @@ final, y cada decisión lleva a otro final. Las historias están en
   - `drag: "<actor>"`: arrastrarlo hasta `drop` (relativo a la isla). Con `pull`, mientras no lo
     sostengas se desliza hacia otro actor, cada vez más rápido; si lo alcanza es `timeout`. `carry`
     son actores que se mueven con él (un texto encima).
+  - `mash: { target: "crank", count: 16, move: { actor: "rocket", y: -50, carry: [] } }`: apretar ESPACIO
+    (o hacer clic en `target`) `count` veces antes de que se acabe el tiempo; `target` salta con cada
+    golpe y `move` lleva a un actor según el avance. Mientras espera, el fondo toma el teclado (solo
+    entonces: el primer clic en lo que brilla le da el foco) y lo devuelve al terminar.
   - `choose: ["cat", "astronaut"]`: tocar uno de los personajes de la isla (`dog`, `cat`, `astronaut`) o un
     actor del capítulo (`["book", "dog"]`); `next` tiene una salida por cada uno. Un personaje que el
     capítulo esconde no se puede elegir.
@@ -240,12 +249,18 @@ final, y cada decisión lleva a otro final. Las historias están en
 | --- | --- | --- |
 | `blackHole`, el perro y el agujero negro | 3 clics en el perro | tapón de lana, frasco, se fue con hambre, lo escupió |
 | `evilCat`, el gato malvado | 3 clics en el gato | libro cerrado, lengüetazo, ser malvado cansa, astronauta pato |
+| `adrift`, astronauta a la deriva (estación) | al azar | de vuelta por la escotilla, lo trajo un ovni |
+| `blackout`, apagón en la estación | al azar (apretar) | se hizo la luz, luciérnagas al rescate |
+| `satellite`, satélite en picada (planeta) | al azar | arreglado en órbita, chapuzón en las nubes |
+| `launch`, despegue (planeta) | al azar (apretar y elegir) | bandera en la luna, surf en el anillo, vueltas y paracaídas, plop |
+| `whale`, la ballena enredada (planeta) | al azar (apretar) | libre con lluvia de brillos, la hamaca del anillo |
 - El progreso (contadores, última vez, finales encontrados) se guarda en `~/.config/cosmos/stories.json`.
 - Los textos de cada final van en `story.<id>.end.<final>`, y el título en `story.<id>.title`.
 
 ```bash
 omarchy-shell lnavarrocarter.cosmos story blackHole        # empezarla ya, sin condiciones
 omarchy-shell lnavarrocarter.cosmos storyStep ok|timeout|cat|astronaut   # resolver la espera actual (pruebas)
+omarchy-shell lnavarrocarter.cosmos storyPress             # un golpe de ESPACIO (pruebas)
 omarchy-shell lnavarrocarter.cosmos stories                # finales encontrados por historia
 omarchy-shell lnavarrocarter.cosmos storyReset             # olvidar el progreso
 ```

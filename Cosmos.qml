@@ -587,7 +587,7 @@ Item {
       // A story waiting for its turn goes next.
       if (storyReady()) nextEpisode = Math.min(nextEpisode, t + 6)
     } else if (!episode && cfg.episodes && t >= nextEpisode) {
-      var ready = storyReady()
+      var ready = storyForTurn()
       if (!(ready && startStory(ready)) && !startEpisode("")) nextEpisode = t + 60
     }
 
@@ -794,6 +794,7 @@ Item {
   property var storyProgress: Stories.progress(null)
   // The ending just found, shown for a moment: { story, ending, found, total, at }.
   property var storyBanner: null
+  readonly property bool storyMashing: { frame; return storyAction() === "mash" }
 
   FileView {
     id: storiesFile
@@ -803,14 +804,22 @@ Item {
   }
   function saveStories() { storiesFile.setText(JSON.stringify(storyProgress, null, 2) + "\n") }
 
-  // Stories play on the island, so it has to be the big one on some screen.
-  function storyStage() {
-    var c = episodeCtx().castaway
-    return !!c && cfg.enabled && cfg.episodes && cfg.stories !== false
+  // Where a story can play now: its zone has to be the big place on some screen.
+  function storyZones() {
+    if (!cfg.enabled || !cfg.episodes || cfg.stories === false) return ({})
+    var c = episodeCtx()
+    return { island: !!c.castaway, station: !!c.station, planet: !!c.planet }
   }
 
+  // A story unlocked by clicks, waiting for its turn.
   function storyReady() {
-    return !story && storyStage() ? Stories.nextReady(storyProgress, Date.now()) : ""
+    return !story ? Stories.nextReady(storyProgress, Date.now(), storyZones()) : ""
+  }
+
+  // When the next episode is due: a story unlocked by clicks, or now and
+  // then one that comes by chance.
+  function storyForTurn() {
+    return storyReady() || Stories.byChance(storyProgress, Date.now(), storyZones(), rand(), rand())
   }
 
   function countForStories(who) {
@@ -821,9 +830,9 @@ Item {
   // force: from the IPC command, ignoring what unlocks it.
   function startStory(id, force) {
     var s = Stories.get(id)
-    if (!s || !storyStage()) return false
+    if (!s || !storyZones()[s.zone || "island"]) return false
     if (!force && !Stories.ready(s, storyProgress, Date.now())) return false
-    story = { id: id, stage: "", wait: null, waiting: false, waitStart: 0, pos: null, held: false }
+    story = { id: id, stage: "", wait: null, waiting: false, waitStart: 0, pos: null, held: false, presses: 0, kick: -9 }
     if (!playStage(s.start)) { story = null; return false }
     storyProgress = Stories.begin(storyProgress, id, Date.now())
     saveStories()
@@ -836,7 +845,8 @@ Item {
     var keep = story
     heldRock = heldRock && heldRock.story ? null : heldRock
     if (!startEpisode(st.episode, ({}), true)) return false
-    story = { id: keep.id, stage: name, wait: st.wait || null, waiting: false, waitStart: 0, pos: null, held: false }
+    story = { id: keep.id, stage: name, wait: st.wait || null, waiting: false, waitStart: 0, pos: null, held: false,
+              presses: 0, kick: -9 }
     // A chapter that waits plays until you act (or its time runs out).
     if (st.wait) episodeEnd = t + 1e9
     return true
@@ -874,6 +884,7 @@ Item {
   // While you drag (or the hole pulls), the dragged actor and what it
   // carries are drawn where the story says, not where the episode put them.
   function storyFrame(st) {
+    if (st && story && story.waiting && story.wait.mash) return mashFrame(st)
     if (!st || !story || !story.waiting || !story.pos || !story.wait.drag) return st
     var a = actorPos(st, story.wait.drag)
     if (!a) return st
@@ -882,6 +893,42 @@ Item {
     for (var i = 0; i < st.actors.length; i++)
       if (carry.indexOf(st.actors[i].id) >= 0) { st.actors[i].x += dx; st.actors[i].y += dy }
     return st
+  }
+
+  // Pressing again and again: the target jumps a little with each press,
+  // and `move` carries an actor along as the presses add up.
+  function mashFrame(st) {
+    var m = story.wait.mash, k = Math.max(0, 1 - (t - story.kick) / 0.18)
+    var u = Math.min(1, story.presses / m.count)
+    for (var i = 0; i < st.actors.length; i++) {
+      var a = st.actors[i]
+      if (a.id === m.target) a.scale *= 1 + 0.18 * k
+      if (m.move && (a.id === m.move.actor || (m.move.carry || []).indexOf(a.id) >= 0)) {
+        a.x += (m.move.x || 0) * u
+        a.y += (m.move.y || 0) * u
+      }
+    }
+    return st
+  }
+
+  function storyMash() {
+    if (storyAction() !== "mash") return false
+    story.presses++
+    story.kick = t
+    if (story.presses >= story.wait.mash.count) resolveStory("ok")
+    return true
+  }
+
+  // Where a drag wait wants things dropped: an actor, or a spot around the
+  // chapter's anchor.
+  function dropZone(w) {
+    var z = w.drop
+    if (z.on) {
+      var a = actorPos(episodeState, z.on)
+      return a ? { x: a.x + (z.x || 0), y: a.y + (z.y || 0), r: z.r || 120 } : null
+    }
+    var c = Episodes.anchor(Episodes.get(episode), episodeCtx())
+    return { x: c.x + (z.x || 0), y: c.y + (z.y || 0), r: z.r || 120 }
   }
 
   function stepStory(dt) {
@@ -918,6 +965,7 @@ Item {
   function storyClick(id) {
     var act = storyAction()
     if (act === "click" && story.wait.click === id) resolveStory("ok")
+    else if (act === "mash" && story.wait.mash.target === id) storyMash()
     else if (act === "choose" && story.wait.choose.indexOf(id) >= 0) resolveStory(id)
   }
 
@@ -944,8 +992,8 @@ Item {
     heldRock = null
     if (!story || !story.held) return
     story.held = false
-    var isle = Episodes.anchor({ zone: "island" }, episodeCtx())
-    if (Stories.dropped(story.pos, story.wait, isle)) resolveStory("ok")
+    var z = dropZone(story.wait)
+    if (z && Stories.dropped(story.pos, { drop: { r: z.r } }, z)) resolveStory("ok")
   }
 
   // Where an island character stands (as HitLayer boxes them).
@@ -964,14 +1012,18 @@ Item {
     if (!story || !story.waiting || !episodeState) return null
     var w = story.wait, out = { hint: w.hint, left: story.held ? 1 : Math.max(0, 1 - (t - story.waitStart) / w.within),
       action: Stories.action(w), targets: [], drop: null }
+    if (w.mash) {
+      var m = actorPos(episodeState, w.mash.target)
+      if (m) out.targets.push({ kind: "click", id: w.mash.target, x: m.x, y: m.y, r: 60 * (m.scale || 1) })
+      out.progress = Math.min(1, story.presses / w.mash.count)
+    }
     if (w.click) {
       var c = actorPos(episodeState, w.click)
       if (c) out.targets.push({ kind: "click", id: w.click, x: c.x, y: c.y, r: 70 * (c.scale || 1) })
     }
     if (w.drag && story.pos) {
       out.targets.push({ kind: "drag", id: w.drag, x: story.pos.x, y: story.pos.y, r: 46, held: story.held })
-      var isle = Episodes.anchor({ zone: "island" }, episodeCtx())
-      out.drop = { x: isle.x + (w.drop.x || 0), y: isle.y + (w.drop.y || 0), r: w.drop.r || 120 }
+      out.drop = dropZone(w)
     }
     // A choice is an island character (its own click box) or an actor of
     // the chapter (clicked like any story target).
@@ -1425,7 +1477,9 @@ Item {
       // transparent to the pointer so desktop clicks still reach Omarchy.
       WlrLayershell.layer: WlrLayer.Bottom
       WlrLayershell.namespace: "cosmos"
-      WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+      // The keyboard stays with your windows, except while a story waits
+      // for you to press SPACE again and again (a click on it takes it).
+      WlrLayershell.keyboardFocus: root.storyMashing ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
       // Click-through except over the ships, hangars, billboard, moons, island, cities and story cues.
       mask: Region {
         Region { item: sky.hitItem(0) }
@@ -1486,6 +1540,7 @@ Item {
       SkyView {
         id: sky
         anchors.fill: parent
+        focus: true
         workspaceId: panel.hyprMonitor && panel.hyprMonitor.activeWorkspace ? panel.hyprMonitor.activeWorkspace.id : -1
         sim: root
         screenName: panel.modelData.name

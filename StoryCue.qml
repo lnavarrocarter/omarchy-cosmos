@@ -90,6 +90,19 @@ Item {
       width: (parent.width - 12) * (root.cue ? root.cue.left : 0)
       color: root.cue && root.cue.left < 0.3 ? "#ff6a5a" : root.gold
     }
+    // Pressing again and again fills this one.
+    Rectangle {
+      visible: !!root.cue && root.cue.progress !== undefined
+      x: 6; y: parent.height + 4; height: 8; radius: 2
+      width: parent.width - 12
+      color: Qt.rgba(0.04, 0.05, 0.12, 0.9)
+      border.color: "#9be37a"; border.width: 1
+      Rectangle {
+        x: 2; y: 2; height: parent.height - 4; radius: 1
+        width: (parent.width - 4) * (root.cue && root.cue.progress !== undefined ? root.cue.progress : 0)
+        color: "#9be37a"
+      }
+    }
   }
 
   // The ending just found, over the island for a few seconds.

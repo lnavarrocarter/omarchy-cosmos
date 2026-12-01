@@ -17,14 +17,26 @@
 //           | drag: "dog", pull: { to: "hole", speed: [8, 40] }, drop: { x: 0, y: -20, r: 160 },
 //             carry: ["help"]                       // actors that move with the dragged one
 //           | choose: ["cat", "book"],              // click an island character or an episode actor
+//           | mash: { target: "crank", count: 14,   // press SPACE (or click the target) again and again
+//                     move: { actor: "rocket", x: 0, y: -60 } },  // an actor moves with the progress
 //             hint: "story.blackHole.drag" },
 //     next: { ok: "saved", timeout: "sucked", cat: "...", astronaut: "..." } }
 //   { episode: "bhYarn", end: "yarn" }              // "" ends with no ending (missed)
+//
+// A story plays in one zone (`zone`: island, station or planet), which has
+// to be the big place on some screen. It unlocks with clicks on the island's
+// characters (`unlock.clicks`) or by chance (`unlock.chance`): when an
+// episode would play, a story whose cooldown is over may show its cue
+// instead, so things in the background come alive now and then.
+
+// When the next episode is due, how likely a chance story takes its turn.
+var CHANCE = 0.3
 
 var STORIES = [
   {
     id: "blackHole",
     title: "El perro y el agujero negro",
+    zone: "island",
     // Clicks on the dog since the story last ran.
     unlock: { clicks: { dog: 3 } },
     cooldown: 1800,
@@ -51,6 +63,7 @@ var STORIES = [
   {
     id: "evilCat",
     title: "El gato malvado",
+    zone: "island",
     unlock: { clicks: { cat: 3 } },
     cooldown: 1800,
     start: "cue",
@@ -74,6 +87,113 @@ var STORIES = [
     }
   }
 ]
+
+STORIES.push(
+  {
+    id: "adrift",
+    title: "Astronauta a la deriva",
+    zone: "station",
+    unlock: { chance: true },
+    cooldown: 3600,
+    start: "cue",
+    endings: ["rescued", "ufo"],
+    stages: {
+      cue: { episode: "sdCue", wait: { at: 2, loop: [2, 5], within: 150, click: "sos", hint: "story.adrift.cue" },
+        next: { ok: "drift", timeout: "fizzle" } },
+      fizzle: { episode: "sdFizzle", end: "" },
+      drift: { episode: "sdDrift",
+        wait: { at: 5, loop: [5, 8], within: 15, drag: "astro", carry: ["help"], pull: { to: "void", speed: [10, 42] },
+                drop: { x: -250, y: -40, r: 110 }, hint: "story.adrift.drag" },
+        next: { ok: "saved", timeout: "ufo" } },
+      saved: { episode: "sdSaved", end: "rescued" },
+      ufo: { episode: "sdUfo", end: "ufo" }
+    }
+  },
+  {
+    id: "blackout",
+    title: "Apagón en la estación",
+    zone: "station",
+    unlock: { chance: true },
+    cooldown: 3600,
+    start: "cue",
+    endings: ["lights", "fireflies"],
+    stages: {
+      cue: { episode: "boCue", wait: { at: 2, loop: [2, 5], within: 150, click: "bolt", hint: "story.blackout.cue" },
+        next: { ok: "crank", timeout: "fizzle" } },
+      fizzle: { episode: "boFizzle", end: "" },
+      crank: { episode: "boCrank",
+        wait: { at: 4, loop: [4, 7], within: 10, mash: { target: "crank", count: 16 }, hint: "story.blackout.mash" },
+        next: { ok: "lights", timeout: "fireflies" } },
+      lights: { episode: "boLights", end: "lights" },
+      fireflies: { episode: "boFireflies", end: "fireflies" }
+    }
+  },
+  {
+    id: "satellite",
+    title: "Satélite en picada",
+    zone: "planet",
+    unlock: { chance: true },
+    cooldown: 3600,
+    start: "cue",
+    endings: ["fixed", "splash"],
+    stages: {
+      cue: { episode: "psCue", wait: { at: 2, loop: [2, 5], within: 150, click: "sat", hint: "story.satellite.cue" },
+        next: { ok: "fall", timeout: "fizzle" } },
+      fizzle: { episode: "psFizzle", end: "" },
+      fall: { episode: "psFall",
+        wait: { at: 3, loop: [3, 6], within: 12, drag: "sat", carry: ["uhoh"], pull: { to: "surface", speed: [8, 36] },
+                drop: { x: 420, y: -380, r: 90 }, hint: "story.satellite.drag" },
+        next: { ok: "fixed", timeout: "splash" } },
+      fixed: { episode: "psFixed", end: "fixed" },
+      splash: { episode: "psSplash", end: "splash" }
+    }
+  },
+  {
+    id: "launch",
+    title: "Despegue",
+    zone: "planet",
+    unlock: { chance: true },
+    cooldown: 3600,
+    start: "cue",
+    endings: ["flag", "surf", "loop", "flop"],
+    stages: {
+      cue: { episode: "plCue", wait: { at: 2, loop: [2, 5], within: 150, click: "rocket", hint: "story.launch.cue" },
+        next: { ok: "fuel", timeout: "fizzle" } },
+      fizzle: { episode: "plFizzle", end: "" },
+      fuel: { episode: "plFuel",
+        wait: { at: 3, loop: [3, 6], within: 10, mash: { target: "rocket", count: 18, move: { actor: "rocket", y: -50 } },
+                hint: "story.launch.mash" },
+        next: { ok: "fly", timeout: "flop" } },
+      flop: { episode: "plFlop", end: "flop" },
+      fly: { episode: "plFly",
+        wait: { at: 4, loop: [4, 6], within: 12, choose: ["moonlet", "ringspot"], hint: "story.launch.choose" },
+        next: { moonlet: "moon", ringspot: "ring", timeout: "loop" } },
+      moon: { episode: "plMoon", end: "flag" },
+      ring: { episode: "plRing", end: "surf" },
+      loop: { episode: "plLoop", end: "loop" }
+    }
+  },
+  {
+    id: "whale",
+    title: "La ballena enredada",
+    zone: "planet",
+    unlock: { chance: true },
+    cooldown: 3600,
+    start: "cue",
+    endings: ["free", "hammock"],
+    stages: {
+      cue: { episode: "whCue", wait: { at: 2, loop: [2, 5], within: 150, click: "whale", hint: "story.whale.cue" },
+        next: { ok: "stuck", timeout: "fizzle" } },
+      fizzle: { episode: "whFizzle", end: "" },
+      stuck: { episode: "whStuck",
+        wait: { at: 3, loop: [3, 6], within: 10, mash: { target: "whale", count: 15, move: { actor: "whale", x: 30, y: -60, carry: ["uuh"] } },
+                hint: "story.whale.mash" },
+        next: { ok: "free", timeout: "hammock" } },
+      free: { episode: "whFree", end: "free" },
+      hammock: { episode: "whNap", end: "hammock" }
+    }
+  }
+)
 
 // The island's own characters (Castaway.qml); anything else a story names
 // is an actor of its episode.
@@ -122,10 +242,25 @@ function ready(story, p, nowMs) {
   return true
 }
 
-// The first story whose conditions are met, or "".
-function nextReady(p, nowMs) {
-  for (var i = 0; i < STORIES.length; i++) if (ready(STORIES[i], p, nowMs)) return STORIES[i].id
+// The first story unlocked by clicks whose conditions are met, or "".
+// zones: { island: true, ... } where a story can play now.
+function nextReady(p, nowMs, zones) {
+  for (var i = 0; i < STORIES.length; i++) {
+    var s = STORIES[i]
+    if (!s.unlock || !s.unlock.clicks || (zones && !zones[s.zone || "island"])) continue
+    if (ready(s, p, nowMs)) return s.id
+  }
   return ""
+}
+
+// A chance story for this turn, or "": with probability CHANCE, one of
+// those ready (cooldown over) in a zone that shows, picked by `roll` 0..1.
+function byChance(p, nowMs, zones, roll, pickRoll) {
+  if (roll >= CHANCE) return ""
+  var list = STORIES.filter(function(s) {
+    return s.unlock && s.unlock.chance && (!zones || zones[s.zone || "island"]) && ready(s, p, nowMs)
+  })
+  return list.length ? list[Math.min(list.length - 1, Math.floor((pickRoll || 0) * list.length))].id : ""
 }
 
 // A story started: its counts start over and the cooldown runs from now.
@@ -167,7 +302,7 @@ function loopTime(wait, since) {
 
 // What a wait asks for: "click", "drag" or "choose".
 function action(wait) {
-  return !wait ? "" : wait.drag ? "drag" : wait.choose ? "choose" : wait.click ? "click" : ""
+  return !wait ? "" : wait.drag ? "drag" : wait.choose ? "choose" : wait.mash ? "mash" : wait.click ? "click" : ""
 }
 
 // The pull of a drag wait: `pos` slides toward `to` faster and faster,
@@ -202,12 +337,15 @@ function problems(Episodes) {
   var out = []
   STORIES.forEach(function(s) {
     if (!stage(s, s.start)) out.push(s.id + ": no start stage " + s.start)
+    if (["island", "station", "planet"].indexOf(s.zone) < 0) out.push(s.id + ": zone " + s.zone)
+    if (!s.unlock || !(s.unlock.clicks || s.unlock.chance)) out.push(s.id + ": never unlocks")
     var ends = []
     for (var name in s.stages) {
       var st = s.stages[name], ep = Episodes.get(st.episode)
       var where = s.id + "." + name
       if (!ep) { out.push(where + ": no episode " + st.episode); continue }
       if (!ep.manual) out.push(where + ": episode " + st.episode + " should be manual")
+      if (ep.zone !== s.zone) out.push(where + ": episode " + st.episode + " is not in zone " + s.zone)
       if (st.end !== undefined) {
         if (st.wait || st.next) out.push(where + ": an end stage neither waits nor goes on")
         if (st.end && s.endings.indexOf(st.end) < 0) out.push(where + ": ending " + st.end + " not listed")
@@ -226,6 +364,14 @@ function problems(Episodes) {
       if (w.drag && ids.indexOf(w.drag) < 0) out.push(where + ": drag target " + w.drag + " not in " + st.episode)
       if (w.pull && ids.indexOf(w.pull.to) < 0) out.push(where + ": pull target " + w.pull.to + " not in " + st.episode)
       if (w.drag && !w.drop) out.push(where + ": drag without a drop zone")
+      if (w.drop && w.drop.on && ids.indexOf(w.drop.on) < 0) out.push(where + ": drop on " + w.drop.on + " not in " + st.episode)
+      if (w.mash) {
+        if (ids.indexOf(w.mash.target) < 0) out.push(where + ": mash target " + w.mash.target + " not in " + st.episode)
+        if (!(w.mash.count > 0)) out.push(where + ": mash without a count")
+        if (w.mash.move && ids.indexOf(w.mash.move.actor) < 0) out.push(where + ": mash moves " + w.mash.move.actor + " not in " + st.episode)
+      }
+      if ((s.zone || "island") !== "island" && w.choose && w.choose.some(function(c) { return CHARACTERS.indexOf(c) >= 0 }))
+        out.push(where + ": island characters can only be chosen on the island")
       ;(w.choose || []).forEach(function(c) {
         if (CHARACTERS.indexOf(c) < 0 && ids.indexOf(c) < 0) out.push(where + ": choice " + c + " not in " + st.episode)
         var hide = ep.island && ep.island.hide && ep.island.hide[c]
@@ -243,6 +389,6 @@ function problems(Episodes) {
 }
 
 if (typeof module !== "undefined")
-  module.exports = { STORIES: STORIES, CHARACTERS: CHARACTERS, get: get, ids: ids, stage: stage, progress: progress, bump: bump, ready: ready,
+  module.exports = { STORIES: STORIES, CHARACTERS: CHARACTERS, CHANCE: CHANCE, byChance: byChance, get: get, ids: ids, stage: stage, progress: progress, bump: bump, ready: ready,
     nextReady: nextReady, begin: begin, finish: finish, summary: summary, loopTime: loopTime, action: action,
     pull: pull, dropped: dropped, after: after, problems: problems }

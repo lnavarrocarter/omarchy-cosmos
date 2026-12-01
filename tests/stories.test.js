@@ -39,10 +39,13 @@ test("the waiting actors are drawn while the chapter waits", () => {
     for (const name in s.stages) {
       const st = s.stages[name], w = st.wait
       if (!w) continue
-      const ids = E.state(st.episode, St.loopTime(w, 0.3), ctx).actors.map((a) => a.id)
       const actors = (w.choose || []).filter((c) => !St.CHARACTERS.includes(c))
-      for (const want of [w.click, w.drag, w.pull && w.pull.to, ...actors].filter(Boolean))
-        assert.ok(ids.includes(want), s.id + "." + name + " " + want)
+      // All through the loop, or what you click would flicker in and out.
+      for (let since = 0; since < 6; since += 0.1) {
+        const ids = E.state(st.episode, St.loopTime(w, since), ctx).actors.map((a) => a.id)
+        for (const want of [w.click, w.drag, w.pull && w.pull.to, w.mash && w.mash.target, ...actors].filter(Boolean))
+          assert.ok(ids.includes(want), s.id + "." + name + " " + want + " @" + since.toFixed(1))
+      }
     }
 })
 
@@ -130,4 +133,40 @@ test("outcomes lead where the story says", () => {
   assert.equal(St.after(s, "saved", "dog"), "")
   assert.equal(St.action(s.stages.grow.wait), "drag")
   assert.equal(St.action(s.stages.saved.wait), "choose")
+})
+
+test("station and planet stories come by chance, only where their place shows", () => {
+  const p = St.progress(null)
+  const zones = { island: true, station: true, planet: false }
+  for (let i = 0; i < 20; i++) {
+    const id = St.byChance(p, 0, zones, 0, i / 20)
+    assert.ok(id, "a roll under the chance picks one")
+    assert.equal(St.get(id).zone, "station")
+  }
+  assert.equal(St.byChance(p, 0, zones, St.CHANCE + 0.01, 0), "", "a roll over the chance picks none")
+  assert.equal(St.byChance(p, 0, { island: true }, 0, 0), "")
+  // A story unlocked by clicks never comes by chance, and the other way round.
+  assert.equal(St.nextReady(p, 0, { station: true, planet: true }), "")
+})
+
+test("a chance story waits for its cooldown", () => {
+  const p = St.begin(St.progress(null), "launch", 1000)
+  const zones = { planet: true }
+  for (let i = 0; i < 20; i++) assert.notEqual(St.byChance(p, 2000, zones, 0, i / 20), "launch")
+  assert.ok([...Array(20).keys()].some((i) => St.byChance(p, 1000 + 3601 * 1000, zones, 0, i / 20) === "launch"))
+})
+
+test("the launch: mash to fuel, then choose where to fly", () => {
+  const s = St.get("launch")
+  assert.equal(St.action(s.stages.fuel.wait), "mash")
+  assert.equal(St.after(s, "fuel", "ok"), "fly")
+  assert.equal(St.after(s, "fuel", "timeout"), "flop")
+  assert.equal(St.after(s, "fly", "moonlet"), "moon")
+  assert.equal(St.after(s, "fly", "ringspot"), "ring")
+  assert.equal(St.after(s, "fly", "timeout"), "loop")
+})
+
+test("seven stories, every chapter in its story's zone", () => {
+  assert.deepEqual(St.ids(), ["blackHole", "evilCat", "adrift", "blackout", "satellite", "launch", "whale"])
+  for (const s of St.STORIES) for (const n in s.stages) assert.equal(E.get(s.stages[n].episode).zone, s.zone)
 })
