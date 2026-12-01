@@ -55,6 +55,7 @@
     420
   ],
   "couriers": true,
+  "stories": true,
   "sunrise": "06:35",
   "sunset": "20:40",
   "hourlyRocket": true,

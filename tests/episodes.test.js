@@ -28,7 +28,7 @@ test("catalog: unique ids, known zones, sane lengths and references", () => {
   for (const id of ids) {
     const ep = E.get(id)
     assert.ok(ZONES.includes(ep.zone), id + ": unknown zone " + ep.zone)
-    assert.ok(ep.length > 5 && ep.length <= 180, id + ": length")
+    assert.ok(ep.length > (ep.manual ? 2 : 5) && ep.length <= 180, id + ": length")
     assert.ok(typeof ep.title === "string" && ep.title, id + ": title")
     const actors = new Set((ep.actors || []).map((a) => a.id))
     const ref = (name, what) => assert.ok(actors.has(name), `${id}: ${what} refers to unknown actor ${name}`)

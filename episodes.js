@@ -12,6 +12,10 @@
 .import "episodes/sky2.js" as PackSky2
 .import "episodes/sky3.js" as PackSky3
 .import "episodes/dates2.js" as PackDates2
+.import "episodes/stories.js" as PackStories
+.import "episodes/stories2.js" as PackStories2
+.import "episodes/stories3.js" as PackStories3
+.import "episodes/stories4.js" as PackStories4
 
 // Episode engine. An episode is plain data (see EPISODES.md): actors that
 // follow keyframed paths, plus shots, blasts, particles, ropes and beams.
@@ -29,7 +33,7 @@
 // episodes use as "$agentName" / "$agentColor" in texts and colours.
 
 var PACKS = [PackIsland, PackPlanet, PackStation, PackSky, PackSeasonal, PackEvents, PackClicks,
-  PackIsland2, PackPlanet2, PackStation2, PackSky2, PackSky3, PackDates2]
+  PackIsland2, PackPlanet2, PackStation2, PackSky2, PackSky3, PackDates2, PackStories, PackStories2, PackStories3, PackStories4]
 
 // Slots EpisodeView has for each kind of thing; state() never exceeds them.
 var LIMITS = { actors: 16, shots: 16, flashes: 16, particles: 64, ropes: 3, beams: 2 }
@@ -549,7 +553,7 @@ function state(id, e, ctx) {
     var op = r.o * fade * (a.opacity === undefined ? 1 : a.opacity)
     if (op <= 0.01) continue
     var glow = a.glow ? { r: a.glow.r, a: a.glow.a, dy: a.glow.dy, color: resolve(a.glow.color, env) } : null
-    actors.push({ sprite: resolve(name, env), text: a.text === undefined ? "" : String(resolve(a.text, env)), x: r.x, y: r.y,
+    actors.push({ id: a.id, sprite: resolve(name, env), text: a.text === undefined ? "" : String(resolve(a.text, env)), x: r.x, y: r.y,
       rot: r.rot, scale: r.scale, o: op, flip: r.flip, px: a.px || 4,
       color: resolve(a.color || "#ffd65a", env), size: a.size || 22, glow: glow })
   }

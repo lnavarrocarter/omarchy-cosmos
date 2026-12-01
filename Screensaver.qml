@@ -5,6 +5,7 @@ import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
 import "episodes.js" as Episodes
+import "stories.js" as Stories
 
 // Cosmos screensaver: after Omarchy's own idle.screensaver delay, the whole
 // scene fills every screen above all windows, with a clock. Any activity
@@ -56,6 +57,11 @@ Item {
     function planetEvent(kind: string): string { return saver.sim.startPlanetEvent(kind === "auto" ? "" : kind) || "unavailable" }
     function episode(name: string): string { return saver.sim.startEpisode(name === "random" ? "" : name) ? saver.sim.episode : "unavailable" }
     function episodes(): string { return Episodes.ids().join(" ") }
+    function story(name: string): string { return saver.sim.startStory(name, true) ? name : "unavailable" }
+    function stories(): string { return Stories.summary(saver.sim.storyProgress) }
+    function storyStep(outcome: string): string { return saver.sim.storyAction() ? (saver.sim.resolveStory(outcome), saver.sim.story ? saver.sim.story.stage : "done") : "not waiting" }
+    function storyPress(): string { return saver.sim.storyMash() ? "pressed" : "not waiting" }
+    function storyReset(): string { saver.sim.storyProgress = Stories.progress(null); saver.sim.saveStories(); return "reset" }
     function studio(): void { saver.sim.toggleStudio() }
     function studioTab(tab: string): void { saver.sim.openStudio(["scene", "world", "crew", "fleet"].indexOf(tab) >= 0 ? tab : "scene") }
     function planet(description: string): string { saver.sim.describePlanet(description); return "creating" }
