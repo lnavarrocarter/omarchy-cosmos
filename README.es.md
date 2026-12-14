@@ -207,8 +207,11 @@ presupuesto diario de tokens.
 
 **Qué lee.** `fleet_probe.py` lee solo números: los tokens del día y la hora de los prompts en los registros de Claude
 Code (`~/.claude/projects`), Codex (`~/.codex/sessions`) y GitHub Copilot CLI (`~/.copilot/session-state`). Nunca lee el texto de prompts ni respuestas. Su caché queda
-en `~/.cache/cosmos/`. Nada sale de tu computador. Si Codex registra los límites de su plan, su estanque muestra la ventana de límite
-más usada (5 horas o semanal) en vez de `budgets`.
+en `~/.cache/cosmos/`. Nada sale de tu computador. Con el plugin oficial `omarchy.agents` instalado, cada estanque
+muestra la ventana de plan más usada que este informa (`~/.local/state/omarchy/agents/usage/<agente>.json`, con datos de
+menos de 30 minutos; nunca se leen nombres de cuenta), el mismo saldo con que el Workbench Hub asigna tareas. Sin él, se
+usan los límites que registra Codex y `budgets` para el resto. Una marca roja en cada estanque indica `fuelReserve`
+(por defecto `0.2`, la reserva del Hub para tu trabajo interactivo).
 
 Una nave patrulla mientras su CLI está en uso: un prompt o respuesta en los últimos `interactiveSeconds`, o un turno de
 Codex todavía abierto (incluidas herramientas largas). Las tareas del Hub que terminan antes de una consulta igual
@@ -233,7 +236,8 @@ se describe arriba.
 | `fleetSeconds` | cada cuánto se consulta |
 | `interactiveSeconds` | qué tan reciente debe ser el uso de la CLI para que una nave patrulle |
 | `ollamaJournal` | apagado (`""`) por defecto; la unidad systemd que ejecuta Ollama, para contar el uso directo del modelo local: una unidad de usuario por nombre (`"workbench-ollama"`) o una del sistema como `"system:ollama"` |
-| `budgets` | presupuesto diario de tokens por agente, por ejemplo `{"claude": 5000000}` |
+| `budgets` | presupuesto diario de tokens por agente, cuando no se conoce el límite del plan, por ejemplo `{"claude": 5000000}` |
+| `fuelReserve` | fracción de cada plan marcada como reserva en el estanque (`0` oculta la marca) |
 | `projectMoons`, `maxMoons` | una luna por proyecto, si el plugin Workbench (`local.workbench`) está instalado |
 
 ## Crea tus episodios

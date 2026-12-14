@@ -11,6 +11,9 @@
     "other": "%1 prompts hoy"
   },
   "fuel": "Combustible %1%",
+  "fuel.window": "Combustible %1% · %2",
+  "fuel.login": "Requiere iniciar sesión (omarchy.agents)",
+  "fuel.reserve": "En la reserva del Hub (%1%): no recibe tareas",
   "fuel.solar": "Energía solar",
   "mode.docked": "En el hangar",
   "mode.warmup": "Tarea en cola",

@@ -97,8 +97,14 @@ Item {
     if (ship && ship.mode === "mission" && ship.workspace) lines.push(strings.t("mission.target").arg(ship.workspace))
     lines.push(strings.t("tokens.short").arg(Fleet.shortNumber(info.tokens_today || 0)))
     lines.push(strings.tn("prompts", info.prompts_today || 0).arg(info.prompts_today || 0))
-    lines.push(agent === "local" ? strings.t("fuel.solar")
-      : strings.t("fuel").arg(Math.round(Fleet.fuel(agent, info.tokens_today || 0, sim.cfg.budgets) * 100)))
+    if (agent === "local") lines.push(strings.t("fuel.solar"))
+    else if (info.login) lines.push(strings.t("fuel.login"))
+    else {
+      var pct = Math.round(Fleet.fuel(agent, info, sim.cfg.budgets) * 100)
+      lines.push(info.limit_window ? strings.t("fuel.window").arg(pct).arg(info.limit_window) : strings.t("fuel").arg(pct))
+      if (info.limit_source === "omarchy" && sim.cfg.fuelReserve > 0 && pct / 100 <= sim.cfg.fuelReserve)
+        lines.push(strings.t("fuel.reserve").arg(Math.round(sim.cfg.fuelReserve * 100)))
+    }
     if (sim.canOpen("local.coordination")) lines.push(strings.t("open.coordination"))
     return lines
   }

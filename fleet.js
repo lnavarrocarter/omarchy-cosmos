@@ -235,8 +235,9 @@ function scoutPosition(scout, ctx, t) {
 }
 
 // Fuel left, 0..1. stats is the probe's agent entry (or a token count).
-// An agent that reports its own plan limits (Codex) uses the most used
-// window; otherwise today's tokens drain the daily budget. Qwen is solar.
+// An agent with known plan limits (from omarchy.agents, or Codex's own logs)
+// uses the most used window; otherwise today's tokens drain the daily
+// budget. Qwen is solar.
 function fuel(agent, stats, budgets) {
   if (agent === "local") return 1
   var s = typeof stats === "number" ? { tokens_today: stats } : (stats || {})

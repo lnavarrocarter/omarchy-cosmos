@@ -11,6 +11,9 @@
     "other": "%1 prompts today"
   },
   "fuel": "Fuel %1%",
+  "fuel.window": "Fuel %1% · %2",
+  "fuel.login": "Needs a login (omarchy.agents)",
+  "fuel.reserve": "In the Hub's reserve (%1%): gets no tasks",
   "fuel.solar": "Solar powered",
   "mode.docked": "In the hangar",
   "mode.warmup": "Task queued",

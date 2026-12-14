@@ -202,8 +202,11 @@ and a local model). Each one gets a hangar, a ship and a fuel tank sized by `bud
 
 **What it reads.** `fleet_probe.py` reads usage numbers only: today's token counts and prompt times from the Claude Code
 (`~/.claude/projects`), Codex (`~/.codex/sessions`) and GitHub Copilot CLI (`~/.copilot/session-state`) session logs. Prompt and answer text is never read out. Its cache
-lives in `~/.cache/cosmos/`. Nothing leaves your computer. When Codex logs its plan limits, its fuel tank shows the most
-used limit window (5-hour or weekly) instead of `budgets`.
+lives in `~/.cache/cosmos/`. Nothing leaves your computer. When the official `omarchy.agents` plugin is installed, each
+tank shows the most used plan window it reports (`~/.local/state/omarchy/agents/usage/<agent>.json`, fresh within 30
+minutes; account names are never read out), the same balance the Workbench Hub uses to assign tasks. Without it, Codex's
+own logged limits are used, and `budgets` for the rest. A red mark on each tank shows `fuelReserve` (default `0.2`, the
+Hub's reserve for your interactive work).
 
 A ship patrols while its CLI is in use: a prompt or answer in the last `interactiveSeconds`, or a Codex turn still open
 (long tool calls included). Hub tasks that finish faster than one probe still fly a short mission.
@@ -226,7 +229,8 @@ Cosmos and Coordination show the same counts; it applies the same numbers-only r
 | `fleetSeconds` | how often to probe |
 | `interactiveSeconds` | how recent CLI use must be for a ship to patrol |
 | `ollamaJournal` | off (`""`) by default; the systemd unit that runs Ollama, to count direct local model use: a user unit by name (`"workbench-ollama"`), a system unit as `"system:ollama"` |
-| `budgets` | daily token budget per agent, e.g. `{"claude": 5000000}` |
+| `budgets` | daily token budget per agent, used when no plan limit is known, e.g. `{"claude": 5000000}` |
+| `fuelReserve` | fraction of each plan marked as reserve on the tank (`0` hides the mark) |
 | `projectMoons`, `maxMoons` | one moon per project, if the Workbench plugin (`local.workbench`) is installed |
 
 ## What works without the Hub

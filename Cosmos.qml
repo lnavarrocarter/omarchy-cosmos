@@ -59,6 +59,7 @@ Item {
     interactiveSeconds: 120,
     ollamaJournal: "",
     budgets: ({ claude: 5000000, codex: 3000000, copilot: 1000000 }),
+    fuelReserve: 0.2,
     weather: true,
     weatherSeconds: 15,
     projectMoons: false,

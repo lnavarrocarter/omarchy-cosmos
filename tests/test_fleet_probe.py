@@ -41,6 +41,7 @@ class FleetProbeTest(unittest.TestCase):
             mock.patch.object(fleet_probe, 'HUB_CLIENT', root / 'missing.py'),
             mock.patch.object(fleet_probe, 'COPILOT_ROOT', self.copilot),
             mock.patch.object(fleet_probe, 'COORDINATION_USAGE', root / 'missing-usage.py'),
+            mock.patch.object(fleet_probe, 'OMARCHY_USAGE', root / 'omarchy-usage'),
         ]
         for p in self.patches:
             p.start()
@@ -358,6 +359,56 @@ def snapshot(now=None, ollama_unit=None, use_hub=True, hub_client=None):
         snap = fleet_probe.snapshot(now=self.now, use_hub=False)
         self.assertNotIn('source', snap)
         self.assertEqual(snap['agents']['claude']['tokens_today'], 160)
+
+    def quota(self, agent, **fields):
+        directory = self.root / 'omarchy-usage'
+        directory.mkdir(exist_ok=True)
+        value = {'schemaVersion': 1, 'id': agent, 'accountName': 'someone@example.com', 'tierLabel': 'Max 5x',
+                 'authHelpText': '', 'limitsStale': False, 'limitsFetchedAt': int((self.now - 60) * 1000),
+                 'limits': [{'label': 'Session (5-hour)', 'percent': 0.25, 'resetsAt': iso(self.now + 3600)},
+                            {'label': 'Weekly (7-day)', 'percent': 0.09, 'resetsAt': iso(self.now + 86400)}]}
+        value.update(fields)
+        (directory / (agent + '.json')).write_text(json.dumps(value))
+
+    def test_omarchy_agents_quota_sizes_fuel_like_the_hub(self):
+        self.quota('claude')
+        self.quota('copilot', limits=[{'label': 'Monthly allowance', 'percent': 0.69, 'resetsAt': iso(self.now + 86400)}],
+                   tierLabel='Pro+')
+        snap = fleet_probe.snapshot(now=self.now, use_hub=False)
+        claude = snap['agents']['claude']
+        self.assertEqual(claude['limit_used'], 25.0)
+        self.assertEqual(claude['limit_window'], 'Session (5-hour)')
+        self.assertEqual(claude['limit_source'], 'omarchy')
+        self.assertEqual(claude['limit_tier'], 'Max 5x')
+        self.assertEqual(claude['limit_resets'], round(self.now + 3600))
+        self.assertEqual(snap['agents']['copilot']['limit_used'], 69.0)
+        self.assertNotIn('limit_used', snap['agents']['local'])
+        self.assertNotIn('someone@example.com', json.dumps(snap))
+
+    def test_omarchy_quota_overrides_codex_logs_and_coordination(self):
+        self.quota('codex', limits=[{'label': '5h window', 'percent': 0.03, 'resetsAt': iso(self.now + 600)}])
+        with self.install_usage(self.STUB_USAGE):
+            snap = fleet_probe.snapshot(now=self.now, use_hub=False, usage_module=fleet_probe.load_usage())
+        self.assertEqual(snap['agents']['codex']['limit_used'], 3.0)
+
+    def test_omarchy_quota_rules(self):
+        self.quota('claude', limits=[{'label': 'Session (5-hour)', 'percent': 0.9, 'resetsAt': iso(self.now - 5)},
+                                     {'label': 'Weekly (7-day)', 'percent': 0.4, 'resetsAt': iso(self.now + 5)}])
+        self.assertEqual(fleet_probe.omarchy_quota('claude', self.now)['used'], 40.0)  # reset window counts 0
+        self.quota('claude', limitsFetchedAt=int((self.now - 3600) * 1000))
+        self.assertIsNone(fleet_probe.omarchy_quota('claude', self.now))  # stale
+        self.quota('claude', limitsStale=True)
+        self.assertIsNone(fleet_probe.omarchy_quota('claude', self.now))
+        self.quota('claude', schemaVersion=2)
+        self.assertIsNone(fleet_probe.omarchy_quota('claude', self.now))
+        self.quota('claude', limits=[{'label': 'x', 'percent': 'lots'}])
+        self.assertIsNone(fleet_probe.omarchy_quota('claude', self.now))
+        self.quota('claude', authHelpText='Run claude login')
+        self.assertEqual(fleet_probe.omarchy_quota('claude', self.now), {'login': True})
+        snap = fleet_probe.snapshot(now=self.now, use_hub=False)
+        self.assertTrue(snap['agents']['claude']['login'])
+        self.assertNotIn('limit_used', snap['agents']['claude'])
+        self.assertIsNone(fleet_probe.omarchy_quota('missing', self.now))
 
     def test_cli_rejects_option_like_unit(self):
         self.assertFalse(fleet_probe.UNIT.fullmatch('--since=x'))

@@ -24,6 +24,7 @@ import importlib.util
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -38,6 +39,12 @@ COPILOT_ROOT = HOME / '.copilot' / 'session-state'
 COORDINATION = HOME / '.config' / 'omarchy' / 'plugins' / 'local.coordination'
 HUB_CLIENT = COORDINATION / 'hub_client.py'
 COORDINATION_USAGE = COORDINATION / 'usage.py'
+# Plan quotas as the official omarchy.agents plugin writes them; the Workbench
+# Hub's assigner reads the same files, so the fuel shown here is the balance
+# the Hub uses to pick an agent.
+OMARCHY_USAGE = HOME / '.local' / 'state' / 'omarchy' / 'agents' / 'usage'
+QUOTA_STALE = 30 * 60        # seconds, as the Hub's assigner
+QUOTA_MAX_FILE = 64 * 1024
 
 AGENTS = ('claude', 'codex', 'copilot', 'local')
 ENGINES = {'local', 'codex', 'claude', 'copilot'}
@@ -548,8 +555,73 @@ def limit_used(entry, now):
     return max([w['used'] for w in windows if w.get('resets', 0) > now] or [0.0])
 
 
+def omarchy_quota(agent, now, directory=None):
+    """One agent's plan quota from omarchy.agents, or None when unknown.
+
+    Same rules as the Hub's assigner: schema 1, a regular file of ours, fresh
+    limits (30 min); a window that has already reset counts as 0 %. Returns
+    {'used': percent 0..100, 'window', 'resets', 'tier'} or {'login': True}.
+    Only these numbers and labels are passed on (never account names).
+    """
+    path = Path(directory or OMARCHY_USAGE) / (agent + '.json')
+    try:
+        info = os.lstat(path)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > QUOTA_MAX_FILE or info.st_uid != os.getuid():
+            return None
+        value = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(value, dict) or value.get('schemaVersion') != 1:
+        return None
+    if isinstance(value.get('authHelpText'), str) and value['authHelpText'].strip():
+        return {'login': True}
+    fetched, limits = value.get('limitsFetchedAt'), value.get('limits')
+    if (value.get('limitsStale') or type(fetched) is not int or now - fetched / 1000 > QUOTA_STALE
+            or not isinstance(limits, list) or not limits):
+        return None
+    used, window, resets = -1.0, '', None
+    for limit in limits:
+        if not isinstance(limit, dict) or type(limit.get('percent')) not in (int, float):
+            return None
+        reset = parse_ts(limit.get('resetsAt'))
+        percent = 0.0 if reset is not None and reset <= now else min(max(float(limit['percent']), 0.0), 1.0)
+        if percent > used:
+            used, window, resets = percent, clean_label(limit.get('label')), reset
+    quota = {'used': round(used * 100, 1), 'window': window}
+    if resets:
+        quota['resets'] = round(resets)
+    tier = clean_label(value.get('tierLabel'))
+    if tier:
+        quota['tier'] = tier
+    return quota
+
+
+def clean_label(value):
+    return re.sub(r'[\x00-\x1f\x7f]', '', value).strip()[:40] if isinstance(value, str) else ''
+
+
+def apply_quotas(agents, now, directory=None):
+    """omarchy.agents' plan limits override the log-based ones and the budgets."""
+    for name, entry in agents.items():
+        if name == 'local':
+            continue
+        quota = omarchy_quota(name, now, directory)
+        if not quota:
+            continue
+        if quota.get('login'):
+            entry['login'] = True
+            continue
+        entry['limit_used'] = quota['used']
+        entry['limit_source'] = 'omarchy'
+        entry['limit_window'] = quota['window']
+        for key in ('resets', 'tier'):
+            if key in quota:
+                entry['limit_' + key] = quota[key]
+    return agents
+
+
 def snapshot(now=None, hub_client=None, use_hub=True, ollama_unit=None, journal_reader=journal_lines,
-             usage_module=None):
+             usage_module=None, quota_dir=None):
     now = now or time.time()
     usage = usage_module or load_usage()
     if usage:
@@ -566,6 +638,7 @@ def snapshot(now=None, hub_client=None, use_hub=True, ollama_unit=None, journal_
                    else {'online': False, 'status': 'disabled', 'tasks': [], 'workspaces': []})
             save_cache(cache, now)
             agents, events = result
+            apply_quotas(agents, now, quota_dir)
             return {'time': round(now, 3), 'agents': agents, 'hub': hub, 'events': events, 'source': 'coordination'}
     cache = load_cache()
     midnight = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
@@ -591,6 +664,7 @@ def snapshot(now=None, hub_client=None, use_hub=True, ollama_unit=None, journal_
         used = limit_used(cache['limits'].get(name), now)
         if used is not None:
             agents[name]['limit_used'] = used
+    apply_quotas(agents, now, quota_dir)
     events = [e for e in cache['events'] if now - e['at'] <= EVENT_WINDOW][-MAX_EVENTS:]
     save_cache(cache, now)
     return {'time': round(now, 3), 'agents': agents, 'hub': hub, 'events': events}

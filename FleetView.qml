@@ -107,7 +107,8 @@ Item {
         }
       }
 
-      // Fuel tank: the plan limit (Codex) or today's tokens drain it; Qwen runs on solar.
+      // Fuel tank: the plan limit (omarchy.agents, else Codex's logs) or today's
+      // tokens drain it; Qwen runs on solar. The red mark is the Hub's reserve.
       Item {
         x: -112; y: -64
         width: 20; height: 76
@@ -124,6 +125,11 @@ Item {
         Repeater {
           model: 3
           Rectangle { required property int index; x: 2; y: 18 + index * 18; width: 6; height: 2; color: "#6b7290" }
+        }
+        Rectangle {
+          visible: hangar.agent !== "local" && root.sim.cfg.fuelReserve > 0
+          x: 0; width: parent.width; height: 2; color: "#ff4d4d"; opacity: 0.8
+          y: parent.height - 4 - Math.round((parent.height - 8) * root.sim.cfg.fuelReserve)
         }
       }
 
