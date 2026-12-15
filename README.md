@@ -140,6 +140,7 @@ first:
 | Engine | What it needs | Privacy |
 | --- | --- | --- |
 | Workbench Hub | turned on in the Studio (AI tab), a running Hub and the Coordination plugin (`local.coordination`); it uses your agents' own subscriptions | the description goes to the agent the Hub runs, as a read-only task in its history |
+| Your agents' CLIs (no Hub) | Claude Code, Codex or Copilot installed and signed in; used with **My agents** chosen, or in automatic once allowed in the Studio. Automatic picks the one with most plan left (omarchy.agents) and keeps a 20 % reserve | the description goes to that agent, run with no tools (Codex: read-only sandbox) in an empty temporary folder that is removed; on your subscription |
 | Claude | turned on in the Studio, `pip install anthropic`, and a key in `ANTHROPIC_API_KEY`, `~/.config/cosmos/anthropic-key` or an `ant auth login` profile | the description is sent to Anthropic |
 | Ollama | a local [Ollama](https://ollama.com) with any model (`ai.ollamaUrl`, `ai.ollamaModel`) | stays on your computer |
 | Built-in reader | nothing: it understands colours, styles and rings in English and Spanish | stays on your computer |
@@ -186,6 +187,7 @@ updates and reinstalls never touch it and edits apply on save. `config.example.j
 | `pauseOnFullscreen` | hide the scene under fullscreen windows; pause when every screen has one |
 | `seed` | changes the starting layout |
 | `weather`, `weatherSeconds` | CPU, RAM, GPU and home disk readings, and how often to take them |
+| `sessionMissions` | a working Claude Code, Codex or Copilot turn flies a mission to its project's moon, no Hub needed |
 | `planetMachine` | the computer lives in the planet: disk → polar caps, RAM → clouds, CPU → spin and big moments |
 | `planetGallery` | the Studio's kept planets (designs only, at most 12) |
 | `dayCycle`, `sunrise`, `sunset` | sun and moon; times as `"HH:MM"` (default 06:35 and 20:40) |
@@ -202,7 +204,7 @@ updates and reinstalls never touch it and edits apply on save. `config.example.j
 | `specialDates` | your own dates, e.g. `{"birthday": "05-14"}` (an episode plays that day) |
 | `throwRocks` | rocks can be dragged and thrown |
 | `look` | colours (`astronaut`, `cat`, `dog`, `shuttle`, `ships`), `home` (`island`, `planetoid`, `castle`, `ship`), `station` (`classic`, `torus`, `spire`, `citadel`) and `planet` (a `preset`, or `style`, `colors`, `rings`, `ringColors`…) |
-| `ai` | planets from a description: `engine` (`auto`, `ollama`, `claude`, `offline`), `claude` (allowed or not), `ollamaUrl`, `ollamaModel`, `claudeModel` |
+| `ai` | planets from a description: `engine` (`auto`, `hub` = my agents, `cli`, `ollama`, `claude`, `offline`), `cli` (your agents' CLIs allowed in automatic or not), `hubAgent` (`auto` or the agent), `claude` (allowed or not), `ollamaUrl`, `ollamaModel`, `claudeModel` |
 
 Events that trigger episodes:
 
@@ -236,8 +238,16 @@ minutes; account names are never read out), the same balance the Workbench Hub u
 own logged limits are used, and `budgets` for the rest. A red mark on each tank shows `fuelReserve` (default `0.2`, the
 Hub's reserve for your interactive work).
 
-A ship patrols while its CLI is in use: a prompt or answer in the last `interactiveSeconds`, or a Codex turn still open
-(long tool calls included). Hub tasks that finish faster than one probe still fly a short mission.
+**Missions from your sessions, no Hub needed** (`sessionMissions`, on by default). While Claude Code, Codex or Copilot
+works on a turn on this computer, its ship flies a mission to the moon of the project it works in (with `projectMoons`;
+else it orbits the planet), and comes home when the turn ends. A Codex or Copilot turn lasts from its start to its end
+event; a Claude Code turn from your prompt until 90 seconds without a new record. Of a session's folder only the
+project's name is used: the folder name of its git root, or of the folder itself; never its path, and never your home
+folder's name. Without the Coordination plugin the billboard shows `SESSIONS: N WORKING` in blue instead of a Hub
+status. Hub tasks, when there is a Hub, come first.
+
+Otherwise a ship patrols while its CLI is in use: a prompt or answer in the last `interactiveSeconds`. Hub tasks that
+finish faster than one probe still fly a short mission.
 
 The local model ship (Qwen) counts Hub tasks only, unless you set `ollamaJournal`: then it also counts direct use of
 Ollama from its systemd journal. Only the numeric llama.cpp timing lines (`prompt eval time`, `eval time`, `processing

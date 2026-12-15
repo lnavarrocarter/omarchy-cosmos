@@ -66,6 +66,83 @@ class FleetProbeTest(unittest.TestCase):
     def claude_prompt(self, ts, text='SECRET PROMPT'):
         return {'type': 'user', 'timestamp': iso(ts), 'message': {'content': text}}
 
+    def project(self, name, nested=''):
+        home = self.root / 'home'
+        folder = home / 'Work' / name
+        (folder / '.git').mkdir(parents=True, exist_ok=True)
+        if nested:
+            (folder / nested).mkdir(parents=True, exist_ok=True)
+        return home, str(folder / nested) if nested else str(folder)
+
+    def test_a_claude_turn_is_a_session_mission_to_its_project(self):
+        home, cwd = self.project('aldea-juego', 'src/deep')
+        fleet_probe._PROJECTS.clear()
+        log = self.claude / 'proj' / 's.jsonl'
+        prompt = dict(self.claude_prompt(self.now - 20), cwd=cwd)
+        answer = dict(self.claude_assistant(self.now - 10, 'm1'), cwd=cwd)
+        self.write(log, [prompt, answer])
+        with mock.patch.object(fleet_probe, 'HOME', home):
+            snap = fleet_probe.snapshot(now=self.now, use_hub=False)
+        self.assertEqual(len(snap['sessions']), 1)
+        s = snap['sessions'][0]
+        self.assertEqual((s['engine'], s['status'], s['workspace'], s['source']), ('claude', 'running', 'aldea-juego', 'session'))
+        self.assertTrue(s['id'].startswith('session-') and str(log) not in json.dumps(snap))
+        self.assertNotIn('deep', json.dumps(snap['sessions']))
+        self.assertEqual(snap['projects'], ['aldea-juego'])
+        self.assertTrue(snap['agents']['claude']['busy'])
+        # Quiet for longer than CLAUDE_IDLE: the turn ends and flies home as a sortie.
+        with mock.patch.object(fleet_probe, 'HOME', home):
+            later = fleet_probe.snapshot(now=self.now + fleet_probe.CLAUDE_IDLE + 5, use_hub=False)
+            gone = fleet_probe.snapshot(now=self.now + fleet_probe.SESSION_RECENT + 30, use_hub=False)
+        self.assertEqual([(x['id'], x['status'], x.get('recent')) for x in later['sessions']], [(s['id'], 'completed', True)])
+        self.assertEqual(gone['sessions'], [])
+
+    def test_codex_and_copilot_sessions_from_their_turns(self):
+        home, cwd = self.project('workbench-hub')
+        fleet_probe._PROJECTS.clear()
+        codex = self.codex / '2026' / '11' / '11' / 'r.jsonl'
+        self.write(codex, [
+            {'type': 'session_meta', 'timestamp': iso(self.now - 50), 'payload': {'cwd': cwd, 'source': 'cli'}},
+            {'type': 'event_msg', 'timestamp': iso(self.now - 40), 'payload': {'type': 'task_started'}},
+        ])
+        copilot = self.copilot / 's1' / 'events.jsonl'
+        self.write(copilot, [
+            {'type': 'session.start', 'timestamp': iso(self.now - 50), 'data': {'context': {'cwd': str(home)}}},
+            {'type': 'assistant.turn_start', 'timestamp': iso(self.now - 30), 'data': {}},
+        ])
+        with mock.patch.object(fleet_probe, 'HOME', home):
+            snap = fleet_probe.snapshot(now=self.now, use_hub=False)
+            by = {s['engine']: s for s in snap['sessions']}
+            self.assertEqual(by['codex']['workspace'], 'workbench-hub')
+            self.assertEqual(by['copilot']['workspace'], '', 'the home folder itself is no project')
+            self.write(codex, [{'type': 'event_msg', 'timestamp': iso(self.now + 5), 'payload': {'type': 'task_complete'}}])
+            done = fleet_probe.snapshot(now=self.now + 10, use_hub=False)
+        by = {s['engine']: s for s in done['sessions']}
+        self.assertEqual((by['codex']['status'], by['codex']['recent']), ('completed', True))
+        self.assertEqual(by['copilot']['status'], 'running')
+
+    def test_a_folder_read_before_comes_from_the_first_line(self):
+        home, cwd = self.project('notas-py')
+        fleet_probe._PROJECTS.clear()
+        codex = self.codex / '2026' / '11' / '11' / 'old.jsonl'
+        self.write(codex, [{'type': 'session_meta', 'timestamp': iso(self.now - 50), 'payload': {'cwd': cwd}}])
+        with mock.patch.object(fleet_probe, 'HOME', home):
+            fleet_probe.snapshot(now=self.now, use_hub=False)
+            cache = json.loads(fleet_probe.CACHE.read_text())
+            cache['folders'] = {}  # as a cache from before sessions existed
+            fleet_probe.CACHE.write_text(json.dumps(cache))
+            self.write(codex, [{'type': 'event_msg', 'timestamp': iso(self.now + 1), 'payload': {'type': 'task_started'}}])
+            snap = fleet_probe.snapshot(now=self.now + 2, use_hub=False)
+        self.assertEqual(snap['sessions'][0]['workspace'], 'notas-py')
+
+    def test_project_names_never_leave_home_or_name_it(self):
+        home = self.root / 'h'
+        (home / 'a b').mkdir(parents=True)
+        fleet_probe._PROJECTS.clear()
+        self.assertIsNone(fleet_probe.project_of(str(home), home))
+        self.assertIsNone(fleet_probe.project_of('/etc/secret', home))
+        self.assertIsNone(fleet_probe.project_of(str(home / 'a b'), home))
+
     def test_claude_tokens_prompts_and_dedupe(self):
         log = self.claude / 'proj' / 's.jsonl'
         self.write(log, [
@@ -155,6 +232,10 @@ class FleetProbeTest(unittest.TestCase):
                 raise ValueError('boom')
         snap = fleet_probe.snapshot(now=self.now, hub_client=Broken())
         self.assertEqual(snap['hub'], {'online': False, 'status': 'unavailable', 'tasks': [], 'workspaces': []})
+
+    def test_no_coordination_plugin_is_no_hub_not_an_outage(self):
+        snap = fleet_probe.snapshot(now=self.now)
+        self.assertEqual(snap['hub'], {'online': False, 'status': 'missing', 'tasks': [], 'workspaces': []})
 
     def test_garbage_lines_and_huge_numbers_are_ignored(self):
         log = self.claude / 'proj' / 's.jsonl'

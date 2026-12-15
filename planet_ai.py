@@ -17,6 +17,13 @@ Engines, tried in this order by "auto":
   The task runs in a Hub workspace (--hub-workspace, else one named cosmos
   or omarchy-cosmos, else the first) but is told to touch no file. The
   description goes to that agent; the task shows in the Hub's history.
+- cli: your agents straight from their own CLIs, no Hub needed (with --cli
+  on, or when the engine is hub: "my agents"). Claude Code (claude -p, no
+  tools), Codex (codex exec, read-only sandbox) or Copilot (copilot -p, no
+  tools), on your own subscriptions, in an empty temporary folder that is
+  removed afterwards. --cli-agent auto picks the one signed in to
+  omarchy.agents with the most of its plan left, keeping the Hub's reserve
+  (RESERVE) for your own work; else it runs the one named.
 - claude: only with --claude on. Uses the official `anthropic` package
   (pip install anthropic) and a key from ANTHROPIC_API_KEY,
   ~/.config/cosmos/anthropic-key or an `ant auth login` profile. The
@@ -30,7 +37,10 @@ import importlib.util
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import uuid
@@ -44,6 +54,9 @@ HUB_CLIENT = Path.home() / '.config' / 'omarchy' / 'plugins' / 'local.coordinati
 HUB_AGENTS = ('auto', 'local', 'claude', 'codex', 'copilot')
 HUB_TIMEOUT = 240            # seconds before the task is cancelled
 HUB_POLL = 2
+CLI_AGENTS = ('claude', 'codex', 'copilot')
+CLI_TIMEOUT = 180
+RESERVE = 20   # percent of a plan kept for your own work, as the Hub's assigner
 DEFAULT_CLAUDE_MODEL = 'claude-opus-5-5'
 MAX_DESCRIPTION = 300
 FEATURES = ['craters', 'volcanoes', 'rift', 'cities', 'storms', 'aurora', 'moonlet']
@@ -400,6 +413,78 @@ def hub_prompt(text):
             + ', '.join(MOODS) + '), lore (string).\n\nPlanet description: ' + text)
 
 
+# ------------------------------------------------------------------ agents' own CLIs
+
+
+def cli_command(agent, prompt, folder):
+    """The command that asks one agent's CLI for a planet: no tools, no files,
+    nothing kept (where the CLI allows it). Returns (argv, answer file or None)."""
+    if agent == 'claude':
+        return ['claude', '-p', '--tools', '', '--strict-mcp-config', '--no-session-persistence',
+                '--output-format', 'text', prompt], None
+    if agent == 'codex':
+        out = os.path.join(folder, 'answer.txt')
+        return ['codex', 'exec', '--sandbox', 'read-only', '--skip-git-repo-check', '--ephemeral', '-C', folder,
+                '-o', out, prompt], out
+    if agent == 'copilot':
+        return ['copilot', '-p', prompt, '--no-custom-instructions', '--available-tools', '', '--no-ask-user',
+                '-s'], None
+    raise ValueError('unknown agent')
+
+
+def plan_used(agent, now=None):
+    """(signed in or None if unknown, percent of its plan used or None) from
+    the omarchy.agents usage file, through fleet_probe's reader."""
+    try:
+        spec = importlib.util.spec_from_file_location('cosmos_planet_fleet_probe', Path(__file__).with_name('fleet_probe.py'))
+        probe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(probe)
+        quota = probe.omarchy_quota(agent, now or time.time())
+    except Exception:  # noqa: BLE001 - no reading: unknown
+        return None, None
+    if not quota:
+        return None, None
+    if quota.get('login'):
+        return False, None
+    return True, quota.get('used')
+
+
+def cli_candidates(agent='auto', which=shutil.which, usage=plan_used):
+    """The agents to ask, best first: installed, signed in (when omarchy.agents
+    knows), and with more than RESERVE of their plan left; fullest tank first."""
+    names = CLI_AGENTS if agent == 'auto' else (agent,)
+    out = []
+    for name in names:
+        if name not in CLI_AGENTS or not which(name):
+            continue
+        signed, used = usage(name)
+        if agent == 'auto' and (signed is False or (used is not None and used >= 100 - RESERVE)):
+            continue
+        out.append((used if used is not None else 50, CLI_AGENTS.index(name), name))
+    return [name for _, _, name in sorted(out)]
+
+
+def cli(text, agent='auto', run=subprocess.run, which=shutil.which, usage=plan_used, timeout=CLI_TIMEOUT):
+    """(planet dict, engine label) from an agent's own CLI."""
+    names = cli_candidates(agent, which, usage)
+    if not names:
+        raise RuntimeError('no agent CLI available' if agent == 'auto' else '%s CLI not available' % agent)
+    notes = []
+    for name in names[:2]:
+        with tempfile.TemporaryDirectory(prefix='cosmos-planet-') as folder:
+            argv, answer_file = cli_command(name, hub_prompt(text), folder)
+            try:
+                done = run(argv, cwd=folder, capture_output=True, text=True, timeout=timeout,
+                           stdin=subprocess.DEVNULL, check=False)
+                answer = Path(answer_file).read_text() if answer_file and Path(answer_file).is_file() else done.stdout
+                if done.returncode != 0 and not answer.strip():
+                    raise RuntimeError('exit %s' % done.returncode)
+                return json_in(answer[:200000]), name + ' (CLI)'
+            except Exception as e:  # noqa: BLE001 - try the next agent
+                notes.append('%s: %s' % (name, str(e)[:80]))
+    raise RuntimeError('; '.join(notes))
+
+
 def json_in(summary):
     """The JSON object in an agent's answer, even with words around it."""
     start, end = summary.find('{'), summary.rfind('}')
@@ -493,12 +578,13 @@ def claude(text, model, sdk=None):
 
 def create(text, engine='auto', ollama_url='http://127.0.0.1:11434', ollama_model='', claude_on=False,
            claude_model='', ollama_fn=ollama, claude_fn=claude, hub_on=False, hub_agent='auto', hub_workspace='',
-           hub_fn=hub):
+           hub_fn=hub, cli_on=False, cli_fn=cli):
     text = ' '.join(str(text).split())[:MAX_DESCRIPTION]
     if not text:
         raise ValueError('empty description')
-    order = {'auto': ['hub', 'claude', 'ollama', 'offline'], 'hub': ['hub', 'ollama', 'offline'],
-             'claude': ['claude', 'ollama', 'offline'],
+    # "hub" is "my agents": through the Hub when there is one, else their CLIs.
+    order = {'auto': ['hub', 'cli', 'claude', 'ollama', 'offline'], 'hub': ['hub', 'cli', 'ollama', 'offline'],
+             'cli': ['cli', 'ollama', 'offline'], 'claude': ['claude', 'ollama', 'offline'],
              'ollama': ['ollama', 'offline'], 'offline': ['offline']}.get(engine, ['offline'])
     notes = []
     for name in order:
@@ -508,6 +594,13 @@ def create(text, engine='auto', ollama_url='http://127.0.0.1:11434', ollama_mode
                 if not hub_on and engine != 'hub':
                     continue
                 raw, label = hub_fn(text, hub_agent, hub_workspace)
+                spec = clean(raw)
+            elif name == 'cli':
+                if not cli_on and engine not in ('cli', 'hub'):
+                    continue
+                if hub_agent == 'local':
+                    continue
+                raw, label = cli_fn(text, hub_agent)
                 spec = clean(raw)
             elif name == 'claude':
                 if not claude_on:
@@ -531,7 +624,8 @@ def create(text, engine='auto', ollama_url='http://127.0.0.1:11434', ollama_mode
 
 def main(argv):
     ap = argparse.ArgumentParser()
-    ap.add_argument('--engine', default='auto', choices=['auto', 'hub', 'ollama', 'claude', 'offline'])
+    ap.add_argument('--engine', default='auto', choices=['auto', 'hub', 'cli', 'ollama', 'claude', 'offline'])
+    ap.add_argument('--cli', default='off', choices=['on', 'off'])
     ap.add_argument('--hub', default='off', choices=['on', 'off'])
     ap.add_argument('--hub-agent', default='auto', choices=list(HUB_AGENTS))
     ap.add_argument('--hub-workspace', default='')
@@ -544,7 +638,7 @@ def main(argv):
     try:
         workspace = a.hub_workspace if re.fullmatch('[a-zA-Z0-9_-]{0,80}', a.hub_workspace) else ''
         out = create(' '.join(a.description), a.engine, a.ollama_url, a.ollama_model, a.claude == 'on', a.claude_model,
-                     hub_on=a.hub == 'on', hub_agent=a.hub_agent, hub_workspace=workspace)
+                     hub_on=a.hub == 'on', hub_agent=a.hub_agent, hub_workspace=workspace, cli_on=a.cli == 'on')
     except Exception as e:  # noqa: BLE001
         print(json.dumps({'error': str(e)[:300]}))
         return 1

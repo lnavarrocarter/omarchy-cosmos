@@ -13,6 +13,11 @@ Reads, never writes anything but its own cache:
   lines are matched; every other line, including any prompt text the
   server may log, is dropped unread.
 
+Missions without the Hub: each working turn of Claude Code, Codex or Copilot
+on this computer is a "session" the scene flies as a mission, to the moon of
+the project it runs in. Of a session's folder only the project's name leaves
+(the git root's folder name, else the folder's own); never its path.
+
 When the Coordination plugin is installed with its usage.py, agent numbers
 come from it instead (same numbers-only rules, one shared count of today's
 use per agent and model); otherwise the logs are read here.
@@ -20,6 +25,7 @@ use per agent and model); otherwise the logs are read here.
 Logs are parsed incrementally: the cache keeps a byte offset per file, so a
 run only reads what was appended since the last one.
 """
+import hashlib
 import importlib.util
 import json
 import os
@@ -59,6 +65,11 @@ ALIAS = re.compile(r'[a-zA-Z0-9_-]{1,80}')
 FINAL = ('completed', 'failed', 'cancelled')
 TURN_STALE = 1800            # an open CLI turn older than this is a crashed session
 HUB_RECENT = 120             # a task that finished since a poll this recent is news
+CLAUDE_IDLE = 90             # Claude Code logs no turn end: this long without a record ends it
+SESSION_RECENT = 120         # a session turn that ended this recently still flies a sortie
+MAX_SESSIONS = 12
+MAX_PROJECTS = 8
+PROJECT = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,79}')
 UNIT = re.compile(r'(system:)?[a-zA-Z0-9][a-zA-Z0-9_.@-]{0,79}')
 # llama.cpp slot timing lines, as Ollama's runner logs them. Numbers only.
 OLLAMA_START = re.compile(r'\| processing task\b')
@@ -205,6 +216,105 @@ def copilot_record(record):
     return None
 
 
+def record_cwd(agent, record):
+    """The working folder a log record names, or None. Nothing else is read."""
+    if not isinstance(record, dict):
+        return None
+    if agent == 'claude':
+        cwd = record.get('cwd')
+    elif agent == 'codex':
+        payload = record.get('payload') if record.get('type') == 'session_meta' else None
+        cwd = payload.get('cwd') if isinstance(payload, dict) else None
+    elif agent == 'copilot':
+        data = record.get('data') if record.get('type') == 'session.start' else None
+        context = data.get('context') if isinstance(data, dict) else None
+        cwd = context.get('cwd') if isinstance(context, dict) else None
+    else:
+        return None
+    return cwd if isinstance(cwd, str) and cwd.startswith('/') and len(cwd) < 4096 else None
+
+
+_PROJECTS = {}
+
+
+def project_of(cwd, home=None):
+    """The project a folder belongs to: its git root's name, else its own;
+    None for the home folder itself or anything outside it."""
+    home = Path(home or HOME)
+    if cwd in _PROJECTS:
+        return _PROJECTS[cwd]
+    name = None
+    try:
+        path = Path(cwd)
+        if path != home and home in path.parents:
+            here = path
+            for _ in range(8):
+                if here == home:
+                    break
+                if (here / '.git').exists():
+                    path = here
+                    break
+                here = here.parent
+            name = path.name if PROJECT.fullmatch(path.name) else None
+    except (OSError, ValueError):
+        name = None
+    if len(_PROJECTS) < 256:
+        _PROJECTS[cwd] = name
+    return name
+
+
+def first_folder(cache, agent, path, key, limit=1024 * 1024):
+    """The project from a log's first record (Codex, Copilot), or '' if none."""
+    cache['folders'][key] = ''
+    try:
+        with open(path, 'rb') as handle:
+            line = handle.readline(limit)
+        cwd = record_cwd(agent, json.loads(line))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return
+    if cwd:
+        cache['folders'][key] = project_of(cwd) or ''
+
+
+def session_id(key, start):
+    """A stable id for one turn of one log, without the log's path."""
+    return 'session-' + hashlib.sha256(('%s|%s' % (key, start)).encode()).hexdigest()[:12]
+
+
+def end_turn(cache, key, turn):
+    agent, last, start = turn[0], turn[1], turn[2] if len(turn) > 2 else turn[1]
+    cache['sorties'].append({'id': session_id(key, start), 'agent': agent,
+                             'project': cache['folders'].get(key) or '', 'at': last})
+
+
+def sessions(cache, now):
+    """The scene's missions from local sessions: open turns run, turns that
+    just ended fly a short sortie. Claude Code turns end after CLAUDE_IDLE."""
+    for key, turn in list(cache['turns'].items()):
+        if turn[0] == 'claude' and now - turn[1] > CLAUDE_IDLE:
+            del cache['turns'][key]
+            end_turn(cache, key, turn)
+    out = []
+    for key, turn in cache['turns'].items():
+        if now - turn[1] > TURN_STALE or cache['sources'].get(key, ['user'])[0] == 'subagent':
+            continue
+        project = cache['folders'].get(key) or ''
+        if project:
+            cache['projects'][project] = max(cache['projects'].get(project, 0), turn[1])
+        out.append({'id': session_id(key, turn[2] if len(turn) > 2 else turn[1]), 'engine': turn[0],
+                    'status': 'running', 'workspace': project, 'source': 'session'})
+    for sortie in cache['sorties']:
+        if now - sortie['at'] <= SESSION_RECENT:
+            out.append({'id': sortie['id'], 'engine': sortie['agent'], 'status': 'completed', 'recent': True,
+                        'workspace': sortie['project'], 'source': 'session'})
+    return out[-MAX_SESSIONS:]
+
+
+def session_projects(cache):
+    """Projects a session worked in today, most recent first."""
+    return [k for k, _ in sorted(cache['projects'].items(), key=lambda kv: -kv[1])][:MAX_PROJECTS]
+
+
 def recent_files(root, since, pattern='*.jsonl'):
     if not root.is_dir():
         return []
@@ -253,6 +363,9 @@ def scan(cache, agent, files, parser, now):
         start = offsets.get(key, 0)
         if start > size:
             start = 0
+        if start > 0 and agent in ('codex', 'copilot') and key not in cache['folders']:
+            # Their folder is only in a log's first record, read before.
+            first_folder(cache, agent, path, key)
         if size - start > MAX_READ:
             start = size - MAX_READ
         if start == size:
@@ -275,6 +388,11 @@ def scan(cache, agent, files, parser, now):
                 record = json.loads(line)
             except (ValueError, UnicodeDecodeError):
                 continue
+            cwd = record_cwd(agent, record)
+            if cwd:
+                project = project_of(cwd)
+                if project:
+                    cache['folders'][key] = project
             parsed = parser(record)
             if not parsed:
                 continue
@@ -283,10 +401,17 @@ def scan(cache, agent, files, parser, now):
                 sources[key] = [extra, ts]
                 continue
             # An open turn keeps the ship flying through long tool calls.
-            if kind == 'turn_start' or key in turns:
-                turns[key] = [agent, ts]
-            if kind == 'turn_end':
-                turns.pop(key, None)
+            # Claude Code has no turn events: a typed prompt starts one.
+            starts = kind == 'turn_start' or (agent == 'claude' and kind == 'prompt'
+                                              and sources.get(key, ['user'])[0] != 'subagent')
+            if starts or key in turns:
+                old = turns.get(key)
+                begun = old[2] if old and len(old) > 2 and not (agent == 'claude' and starts) else ts
+                if old and agent == 'claude' and starts and ts - old[1] > CLAUDE_IDLE:
+                    end_turn(cache, key, old)
+                turns[key] = [agent, ts, begun]
+            if kind == 'turn_end' and key in turns:
+                end_turn(cache, key, turns.pop(key))
             if kind in ('usage', 'limits') and isinstance(extra, list) and ts >= cache['limits'].get(agent, {}).get('at', 0):
                 cache['limits'][agent] = {'at': ts, 'windows': extra}
             if kind == 'usage' and agent == 'codex' and key in sources and ts - sources[key][1] < 1:
@@ -458,6 +583,9 @@ def hub_tasks(cache, now, client=None, local_counted=False):
     With local_counted the local model's tokens already come from its own
     log, so local Hub tasks only mark activity.
     """
+    if client is None and not HUB_CLIENT.is_file():
+        # No Coordination plugin: no Hub here, which is not an outage.
+        return {'online': False, 'status': 'missing', 'tasks': [], 'workspaces': []}
     try:
         client = client or load_hub()
         data = client.snapshot() if client else None
@@ -532,6 +660,9 @@ def load_cache():
     cache.setdefault('turns', {})
     cache.setdefault('limits', {})
     cache.setdefault('roster', {})
+    cache.setdefault('folders', {})     # log file -> project name
+    cache.setdefault('sorties', [])     # session turns that ended: {id, agent, project, at}
+    cache.setdefault('projects', {})    # project name -> last time a session worked in it
     return cache
 
 
@@ -544,6 +675,10 @@ def save_cache(cache, now):
     cache['message_ids'] = {k: v for k, v in cache['message_ids'].items() if k in live}
     cache['sources'] = {k: v for k, v in cache['sources'].items() if k in live}
     cache['turns'] = {k: v for k, v in cache['turns'].items() if k in live and now - v[1] <= TURN_STALE}
+    cache['folders'] = {k: v for k, v in cache['folders'].items() if k in live}
+    cache['sorties'] = [x for x in cache['sorties'] if now - x['at'] <= SESSION_RECENT][-MAX_SESSIONS:]
+    cache['projects'] = dict(sorted(((k, v) for k, v in cache['projects'].items() if now - v <= 86400),
+                                    key=lambda kv: -kv[1])[:MAX_PROJECTS])
     CACHE.parent.mkdir(parents=True, exist_ok=True)
     tmp = CACHE.with_suffix('.tmp')
     tmp.write_text(json.dumps(cache))
@@ -693,6 +828,13 @@ def apply_quotas(agents, now, directory=None):
     return agents
 
 
+def scan_logs(cache, now):
+    midnight = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    scan(cache, 'claude', recent_files(CLAUDE_ROOT, midnight), claude_record, now)
+    scan(cache, 'codex', recent_files(CODEX_ROOT, midnight), codex_record, now)
+    scan(cache, 'copilot', recent_files(COPILOT_ROOT, midnight, 'events.jsonl'), copilot_record, now)
+
+
 def snapshot(now=None, hub_client=None, use_hub=True, ollama_unit=None, journal_reader=journal_lines,
              usage_module=None, quota_dir=None, all_agents=False):
     now = now or time.time()
@@ -706,6 +848,9 @@ def snapshot(now=None, hub_client=None, use_hub=True, ollama_unit=None, journal_
         result = usage_agents(usage, now, hub_client if use_hub else None, use_hub, ollama_unit)
         if result:
             cache = load_cache()
+            # Numbers come from usage.py; the logs are still read for sessions.
+            scan_logs(cache, now)
+            local = sessions(cache, now)
             # The task list still comes from here; its tokens are already in usage.py's totals.
             hub = (hub_tasks(cache, now, hub_client, local_counted=True) if use_hub
                    else {'online': False, 'status': 'disabled', 'tasks': [], 'workspaces': []})
@@ -715,12 +860,10 @@ def snapshot(now=None, hub_client=None, use_hub=True, ollama_unit=None, journal_
             agents.update(extras)
             apply_quotas(agents, now, quota_dir)
             return {'time': round(now, 3), 'agents': agents, 'hub': hub, 'events': events + extra_events,
-                    'roster': roster, 'source': 'coordination'}
+                    'roster': roster, 'sessions': local, 'projects': session_projects(cache), 'source': 'coordination'}
     cache = load_cache()
-    midnight = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-    scan(cache, 'claude', recent_files(CLAUDE_ROOT, midnight), claude_record, now)
-    scan(cache, 'codex', recent_files(CODEX_ROOT, midnight), codex_record, now)
-    scan(cache, 'copilot', recent_files(COPILOT_ROOT, midnight, 'events.jsonl'), copilot_record, now)
+    scan_logs(cache, now)
+    local = sessions(cache, now)
     if ollama_unit:
         scan_ollama(cache, ollama_unit, now, journal_reader)
     hub = (hub_tasks(cache, now, hub_client, local_counted=bool(ollama_unit)) if use_hub
@@ -745,7 +888,8 @@ def snapshot(now=None, hub_client=None, use_hub=True, ollama_unit=None, journal_
     apply_quotas(agents, now, quota_dir)
     events = [e for e in cache['events'] if now - e['at'] <= EVENT_WINDOW][-MAX_EVENTS:] + extra_events
     save_cache(cache, now)
-    return {'time': round(now, 3), 'agents': agents, 'hub': hub, 'events': events, 'roster': roster}
+    return {'time': round(now, 3), 'agents': agents, 'hub': hub, 'events': events, 'roster': roster,
+            'sessions': local, 'projects': session_projects(cache)}
 
 
 def main():

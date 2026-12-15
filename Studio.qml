@@ -61,7 +61,7 @@ Item {
   // cfg.ai as written may lack newer keys: read it over the defaults.
   readonly property var ai: {
     var out = ({ engine: "auto", ollamaUrl: "http://127.0.0.1:11434", ollamaModel: "", claude: false, claudeModel: "",
-                 hub: false, hubAgent: "auto", hubWorkspace: "" })
+                 hub: false, hubAgent: "auto", hubWorkspace: "", cli: false })
     var c = cfg.ai || ({})
     for (var k in c) out[k] = c[k]
     return out
@@ -107,17 +107,19 @@ Item {
   readonly property var ollamaModels: detected && detected.ollama && Array.isArray(detected.ollama.models) ? detected.ollama.models : []
   readonly property var hubAgentOptions: {
     var out = [{ value: "auto", label: strings.t("studio.hubAi.auto") }, { value: "local", label: strings.t("studio.localModel") }]
-    var have = hubInfo.agents || []
+    // The agents the Hub runs, and those whose own CLI is here.
+    var have = (hubInfo.agents || []).concat(detected ? AiSetup.cliAgents(detected) : [])
     var names = { claude: "Claude", codex: "Codex", copilot: "Copilot" }
     for (var a in names) if (!detected || have.indexOf(a) >= 0) out.push({ value: a, label: names[a] })
+    if (detected && !hubPresent) out.splice(1, 1)   // the local model only runs through the Hub
     return out
   }
   readonly property var nowEngine: detected ? AiSetup.effective(ai, detected) : null
   readonly property string nowText: {
     if (!nowEngine) return ""
     var name = strings.t("studio.engine." + nowEngine.engine)
-    if (nowEngine.engine === "hub")
-      return name + " · " + (nowEngine.detail ? nowEngine.detail : strings.t("studio.hubAi.auto"))
+    if (nowEngine.engine === "hub" || nowEngine.engine === "cli")
+      return name + " · " + (nowEngine.detail ? nowEngine.detail : strings.t(nowEngine.engine === "cli" ? "studio.cli.auto" : "studio.hubAi.auto"))
     return nowEngine.detail ? name + " · " + nowEngine.detail : name
   }
   // One line per thing found, for the AI tab.
@@ -343,7 +345,7 @@ Item {
       "--ollama-url", String(a.ollamaUrl || "http://127.0.0.1:11434"), "--ollama-model", String(a.ollamaModel || ""),
       "--claude", a.claude === true ? "on" : "off", "--claude-model", String(a.claudeModel || ""),
       "--hub", a.hub === true ? "on" : "off", "--hub-agent", String(a.hubAgent || "auto"),
-      "--hub-workspace", String(a.hubWorkspace || ""), "--", text.slice(0, 300)]
+      "--hub-workspace", String(a.hubWorkspace || ""), "--cli", a.cli === true ? "on" : "off", "--", text.slice(0, 300)]
     planetProc.running = true
   }
 
@@ -1053,6 +1055,11 @@ Item {
             }
             SwitchRow { st: studio; key: "fleet"; label: strings.t("studio.fleet") }
             SwitchRow {
+              st: studio; key: "sessionMissions"
+              label: strings.t("studio.sessionMissions"); hint: strings.t("studio.hint.sessionMissions")
+              enabledRow: !!studio.cfg.fleet
+            }
+            SwitchRow {
               visible: studio.hubPresent
               st: studio; key: "hub"; label: strings.t("studio.hub"); hint: strings.t("studio.hint.hub")
               enabledRow: !!studio.cfg.fleet
@@ -1324,6 +1331,21 @@ Item {
               spacing: Style.spacing.md
 
               Header { text: strings.t("studio.section.hubAi") }
+              ChoiceRow {
+                st: studio
+                label: strings.t("studio.hubAi.agent")
+                hint: strings.t("studio.hubAi.agentHint")
+                value: String(studio.ai.hubAgent || "auto")
+                options: studio.hubAgentOptions
+                onPicked: function(v) { studio.saveAi({ hubAgent: v }) }
+              }
+              // Your agents straight from their CLIs: no Hub needed.
+              SwitchRow {
+                st: studio
+                label: strings.t("studio.cli.use"); hint: strings.t("studio.cli.useHint")
+                checked: studio.ai.cli === true
+                onFlip: studio.saveAi({ cli: studio.ai.cli !== true })
+              }
               Text {
                 visible: !studio.hubPresent
                 width: parent.width; wrapMode: Text.WordWrap
@@ -1344,14 +1366,6 @@ Item {
                     var on = studio.ai.hub !== true
                     studio.saveAi({ hub: on, engine: !on && studio.ai.engine === "hub" ? "auto" : studio.ai.engine })
                   }
-                }
-                ChoiceRow {
-                  st: studio
-                  label: strings.t("studio.hubAi.agent")
-                  hint: strings.t("studio.hubAi.agentHint")
-                  value: String(studio.ai.hubAgent || "auto")
-                  options: studio.hubAgentOptions
-                  onPicked: function(v) { studio.saveAi({ hubAgent: v }) }
                 }
                 Text {
                   textFormat: Text.PlainText

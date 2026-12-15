@@ -66,6 +66,9 @@ Item {
     // their own before the others share one, and ships that age as an
     // agent's plan runs down.
     fleetAll: false,
+    // A working turn of Claude Code, Codex or Copilot on this computer flies
+    // as a mission to its project's moon, with or without the Hub.
+    sessionMissions: true,
     hiddenAgents: [],
     maxHangars: 7,
     shipWear: true,
@@ -102,7 +105,7 @@ Item {
     // hub: a Workbench Hub task; hubAgent auto (the Hub picks) or one agent;
     // hubWorkspace "" lets planet_ai.py pick one.
     ai: ({ engine: "auto", ollamaUrl: "http://127.0.0.1:11434", ollamaModel: "", claude: false, claudeModel: "",
-           hub: false, hubAgent: "auto", hubWorkspace: "" })
+           hub: false, hubAgent: "auto", hubWorkspace: "", cli: false })
   })
   property var cfg: defaults
 
@@ -1346,10 +1349,16 @@ Item {
     if (!data || typeof data !== "object" || !data.agents || !data.hub) return
     if (!Array.isArray(data.hub.tasks)) data.hub.tasks = []
     if (!Array.isArray(data.events)) data.events = []
+    // Sessions on this computer fly as missions too (cfg.sessionMissions).
+    if (!Array.isArray(data.sessions) || !cfg.sessionMissions) data.sessions = []
+    if (!Array.isArray(data.projects) || !cfg.sessionMissions) data.projects = []
     fleetData = data
     refreshRoster()
     if (!fleetCtx) { fleetCtx = Fleet.layout(world, attractors, fleetRoster, zones); fleetCtx.moons = moonMap }
-    var ws = Array.isArray(data.hub.workspaces) ? data.hub.workspaces : []
+    // Moons for the Hub's workspaces and the projects your sessions work in.
+    var ws = (Array.isArray(data.hub.workspaces) ? data.hub.workspaces : []).slice()
+    for (var pj = 0; pj < data.projects.length; pj++)
+      if (typeof data.projects[pj] === "string" && ws.indexOf(data.projects[pj]) < 0) ws.push(data.projects[pj])
     if (JSON.stringify(ws) !== JSON.stringify(workspaceNames)) { workspaceNames = ws; syncMoons() }
     var before = ships
     ships = Fleet.update(ships, data, fleetCtx, t, Number(cfg.interactiveSeconds) || 120)

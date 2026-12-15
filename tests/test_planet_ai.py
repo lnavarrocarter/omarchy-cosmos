@@ -273,3 +273,58 @@ class CharacterTest(unittest.TestCase):
         self.assertIn('personality', pa.INSTRUCTIONS)
         self.assertIn('lore', pa.hub_prompt('x'))
         self.assertIn('features', pa.SCHEMA['required'])
+
+
+class CliTest(unittest.TestCase):
+    answer = json.dumps({'name': 'Floréa', 'style': 'ocean', 'colors': ['#123456', '#abcdef', '#fedcba'], 'rings': False,
+                         'ringColors': ['#ffffff', '#000000'], 'spot': '#ff0000', 'rim': '#00ff00', 'lore': 'Una.'})
+
+    def test_auto_picks_the_fullest_tank_and_keeps_the_reserve(self):
+        quotas = {'claude': (True, 22.0), 'codex': (True, 4.0), 'copilot': (True, 81.3)}
+        which = lambda name: '/bin/' + name  # noqa: E731
+        self.assertEqual(pa.cli_candidates('auto', which, lambda a: quotas[a]), ['codex', 'claude'])
+        quotas['codex'] = (False, None)  # signed out
+        self.assertEqual(pa.cli_candidates('auto', which, lambda a: quotas[a]), ['claude'])
+        self.assertEqual(pa.cli_candidates('copilot', which, lambda a: quotas[a]), ['copilot'], 'named: your call')
+        self.assertEqual(pa.cli_candidates('auto', lambda n: None, lambda a: quotas[a]), [])
+        self.assertEqual(pa.cli_candidates('auto', which, lambda a: (None, None)), ['claude', 'codex', 'copilot'])
+
+    def test_the_commands_give_no_tools_and_keep_nothing(self):
+        argv, out = pa.cli_command('claude', 'P', '/tmp/x')
+        self.assertEqual(argv[:4], ['claude', '-p', '--tools', ''])
+        self.assertIn('--no-session-persistence', argv)
+        argv, out = pa.cli_command('codex', 'P', '/tmp/x')
+        self.assertIn('read-only', argv)
+        self.assertIn('--ephemeral', argv)
+        self.assertEqual(out, '/tmp/x/answer.txt')
+        argv, _ = pa.cli_command('copilot', 'P', '/tmp/x')
+        self.assertEqual(argv[argv.index('--available-tools') + 1], '')
+        self.assertNotIn('--allow-all-tools', argv)
+
+    def test_a_planet_from_the_first_agent_that_answers(self):
+        calls = []
+
+        def run(argv, cwd, **kw):
+            calls.append((argv[0], cwd))
+            if argv[0] == 'codex':
+                return SimpleNamespace(returncode=1, stdout='', stderr='boom')
+            return SimpleNamespace(returncode=0, stdout='Here you go:\n' + self.answer + '\n', stderr='')
+        planet, label = pa.cli('x', 'auto', run=run, which=lambda n: n,
+                               usage=lambda a: (True, {'codex': 1.0, 'claude': 30.0, 'copilot': 50.0}[a]))
+        self.assertEqual(planet['name'], 'Floréa')
+        self.assertEqual(label, 'claude (CLI)')
+        self.assertEqual([c[0] for c in calls], ['codex', 'claude'])
+        self.assertTrue(all('cosmos-planet-' in c[1] and not Path(c[1]).exists() for c in calls), 'temp folders removed')
+
+    def test_my_agents_falls_to_the_clis_without_a_hub(self):
+        def no_hub(*a):
+            raise RuntimeError('the Coordination plugin (hub_client.py) is not installed')
+        out = pa.create('un mundo', engine='hub', hub_fn=no_hub, cli_fn=lambda t, a: (json.loads(self.answer), 'codex (CLI)'))
+        self.assertEqual(out['engine'], 'codex (CLI)')
+        # In auto the CLIs are only asked when allowed.
+        out = pa.create('un mundo', engine='auto', hub_fn=no_hub, ollama_fn=lambda *a: (_ for _ in ()).throw(OSError()),
+                        cli_fn=lambda t, a: (json.loads(self.answer), 'codex (CLI)'))
+        self.assertEqual(out['engine'], 'offline')
+        out = pa.create('un mundo', engine='auto', cli_on=True, hub_fn=no_hub,
+                        cli_fn=lambda t, a: (json.loads(self.answer), 'codex (CLI)'))
+        self.assertEqual(out['engine'], 'codex (CLI)')

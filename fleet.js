@@ -326,7 +326,9 @@ function decide(prev, info, tasks, now, t, interactiveWindow) {
 }
 
 function update(ships, fleet, ctx, t, interactiveWindow) {
-  var tasks = (fleet && fleet.hub && fleet.hub.tasks) || []
+  // Hub tasks first, then this computer's own sessions (fleet_probe.py):
+  // a working turn of Claude Code, Codex or Copilot flies as a mission too.
+  var tasks = ((fleet && fleet.hub && fleet.hub.tasks) || []).concat((fleet && fleet.sessions) || [])
   var agents = (fleet && fleet.agents) || {}
   var now = (fleet && fleet.time) || 0
   var next = {}

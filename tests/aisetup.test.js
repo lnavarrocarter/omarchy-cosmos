@@ -37,7 +37,7 @@ test("effective: auto skips engines that are off without a warning", () => {
 test("effective: with nothing installed it is the reader with no AI", () => {
   const e = A.effective({ engine: "hub", ollamaModel: "x" }, bare)
   assert.strictEqual(e.engine, "offline")
-  assert.deepStrictEqual(e.skipped.map((s) => s.why), ["hubMissing", "ollamaOffline"])
+  assert.deepStrictEqual(e.skipped.map((s) => s.why), ["hubMissing", "cliNone", "ollamaOffline"])
   assert.strictEqual(A.effective({ engine: "ollama", ollamaModel: "llama9" }, here).skipped[0].why, "ollamaModelMissing")
 })
 
@@ -61,10 +61,28 @@ test("recommend: your agents through the Hub first, the fleet on", () => {
 })
 
 test("recommend: then a local model, Claude's API, or no AI", () => {
-  const noHub = Object.assign({}, here, { hub: { installed: false } })
-  assert.strictEqual(A.recommend(noHub, {}).patch.ai.engine, "ollama")
+  const noHubNoAgents = Object.assign({}, here, { hub: { installed: false }, agents: [] })
+  assert.strictEqual(A.recommend(noHubNoAgents, {}).patch.ai.engine, "ollama")
   assert.strictEqual(A.recommend({ claude: { key: true, sdk: true } }, {}).patch.ai.engine, "claude")
   const r = A.recommend(bare, { fleet: true })
   assert.strictEqual(r.patch.ai.engine, "offline")
   assert.ok(!("fleet" in r.patch) && !("hub" in r.patch))
+})
+
+test("my agents without a Hub: straight from their CLIs", () => {
+  const noHub = Object.assign({}, here, { hub: { installed: false } })
+  const e = A.effective({ engine: "hub" }, noHub)
+  assert.deepStrictEqual(e, { engine: "cli", detail: "", skipped: [] }, "no warning for a Hub that is not there")
+  assert.strictEqual(A.effective({ engine: "hub", hubAgent: "codex" }, noHub).detail, "codex")
+  assert.strictEqual(A.effective({ engine: "hub", hubAgent: "copilot" }, noHub).skipped.pop().why, "cliAgentMissing")
+  assert.strictEqual(A.effective({ engine: "auto" }, noHub).engine, "ollama", "auto asks before using your plans")
+  assert.strictEqual(A.effective({ engine: "auto", cli: true }, noHub).engine, "cli")
+  assert.strictEqual(A.available("hub", {}, noHub), "")
+  assert.deepStrictEqual(A.cliAgents({ agents: [{ id: "claude", cli: "claude", ready: false, omarchy: true },
+    { id: "codex", cli: "codex", ready: false, omarchy: false }, { id: "aider", cli: "aider", ready: true }] }), ["codex"])
+  const r = A.recommend(noHub, { ai: { hubAgent: "copilot" } })
+  assert.strictEqual(r.patch.ai.engine, "hub")
+  assert.strictEqual(r.patch.ai.cli, true)
+  assert.strictEqual(r.patch.ai.hubAgent, "auto")
+  assert.strictEqual(r.notes[0], "engineCli")
 })

@@ -46,18 +46,27 @@ Item {
       color: Qt.rgba(0.05, 0.06, 0.14, 0.75)
       border.color: "#2d2f45"; border.width: 3
     }
+    // Hub online, Hub down (blinking red), or no Hub at all: then this
+    // computer's own sessions, steady blue.
+    readonly property string hubState: !root.fleet || !root.fleet.hub ? "offline"
+      : root.fleet.hub.online ? "online" : (root.fleet.hub.status === "missing" || root.fleet.hub.status === "disabled") ? "local" : "offline"
+    readonly property int working: {
+      var n = 0, s = root.fleet && root.fleet.sessions ? root.fleet.sessions : []
+      for (var i = 0; i < s.length; i++) if (s[i].status === "running") n++
+      return n
+    }
     Rectangle {
-      readonly property bool online: root.fleet && root.fleet.hub && root.fleet.hub.online
       x: 12; y: 17; width: 12; height: 12; radius: 6
-      color: online ? "#5dff9d" : "#ff4d4d"
-      opacity: online ? 1 : (Math.floor(root.t * 2) % 2 ? 1 : 0.3)
+      color: parent.hubState === "online" ? "#5dff9d" : parent.hubState === "local" ? "#58c8ff" : "#ff4d4d"
+      opacity: parent.hubState === "offline" ? (Math.floor(root.t * 2) % 2 ? 1 : 0.3) : 1
     }
     Text {
       x: 32; y: 6
       textFormat: Text.PlainText
       font.family: "monospace"; font.bold: true; font.pixelSize: 13
       color: "#dfe8ff"
-      text: root.strings ? root.strings.t(root.fleet && root.fleet.hub && root.fleet.hub.online ? "hub.online" : "hub.offline") : ""
+      text: !root.strings ? "" : parent.hubState === "local" ? root.strings.t("hub.local").arg(parent.working)
+        : root.strings.t(parent.hubState === "online" ? "hub.online" : "hub.offline")
     }
     Text {
       x: 32; y: 24

@@ -264,3 +264,25 @@ test("a crowded narrow screen draws its hangars smaller", () => {
   assert.ok(c.padScale < 1)
   assertOnScreen(c, zs[0])
 })
+
+test("a local session flies a mission to its project's moon, without the Hub", () => {
+  const noHub = (sessions) => ({ time: 1000, hub: { online: false, status: "missing", tasks: [] }, sessions,
+    agents: { claude: {}, codex: {}, copilot: {}, local: {} } })
+  const c = Object.assign({}, ctx, { moons: { "aldea-juego": { x: 900, y: 300 } } })
+  let ships = F.update({}, noHub([]), c, 0, 120)
+  assert.strictEqual(ships.claude.mode, "docked")
+  ships = F.update(ships, noHub([{ id: "session-a", engine: "claude", status: "running", workspace: "aldea-juego",
+    source: "session" }]), c, 5, 120)
+  assert.strictEqual(ships.claude.mode, "mission")
+  assert.strictEqual(ships.claude.workspace, "aldea-juego")
+  assert.strictEqual(ships.codex.mode, "docked")
+  // Done: back home once it has reached the moon.
+  ships = F.update(ships, noHub([{ id: "session-a", engine: "claude", status: "completed", recent: true,
+    workspace: "aldea-juego" }]), c, 5 + F.MIN_MISSION + 1, 120)
+  assert.strictEqual(ships.claude.mode, "inbound")
+  // A Hub task for the same agent comes first.
+  const both = noHub([{ id: "session-b", engine: "codex", status: "running", workspace: "x" }])
+  both.hub = { online: true, tasks: [{ id: "t9", engine: "codex", status: "running", workspace: "hub" }] }
+  ships = F.update(ships, both, c, 60, 120)
+  assert.strictEqual(ships.codex.taskId, "t9")
+})

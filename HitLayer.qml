@@ -107,6 +107,7 @@ Item {
     var ship = sim.ships[agent]
     var lines = [modeText(ship)]
     if (ship && ship.mode === "mission" && ship.workspace) lines.push(strings.t("mission.target").arg(ship.workspace))
+    if (ship && ship.mode === "mission" && String(ship.taskId || "").indexOf("session-") === 0) lines.push(strings.t("mission.session"))
     lines.push(strings.t("tokens.short").arg(Fleet.shortNumber(info.tokens_today || 0)))
     lines.push(strings.tn("prompts", info.prompts_today || 0).arg(info.prompts_today || 0))
     lines = lines.concat(fuelLines(agent, info))
@@ -201,8 +202,10 @@ Item {
     if (slot === 4) {
       if (!sim.fleetData || !sim.cfg.fleet) return none
       return place(ctx.billboard.x - 150, ctx.billboard.y, 300, 64,
-        { target: "local.coordination", title: "Hub",
-          lines: [strings.t(sim.fleetData.hub && sim.fleetData.hub.online ? "hub.online" : "hub.offline")]
+        { target: "local.coordination", title: sim.fleetData.hub && sim.fleetData.hub.status === "missing" ? strings.t("hub.localTitle") : "Hub",
+          lines: [strings.t(sim.fleetData.hub && sim.fleetData.hub.online ? "hub.online"
+              : sim.fleetData.hub && (sim.fleetData.hub.status === "missing" || sim.fleetData.hub.status === "disabled")
+                ? "hub.localHint" : "hub.offline")]
             .concat(machineLines())
             .concat(sim.canOpen("local.coordination") ? [strings.t("open.coordination")] : []) })
     }

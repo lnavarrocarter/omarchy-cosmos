@@ -27,6 +27,7 @@
   "pauseOnFullscreen": true,
   "seed": 1987,
   "fleet": false,
+  "sessionMissions": true,
   "memoryScene": false,
   "memorySeconds": 15,
   "projectsRoot": "~/Local/project",
