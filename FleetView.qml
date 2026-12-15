@@ -4,6 +4,8 @@ import "memory.js" as Memory
 
 // The agent fleet in world coordinates: hangar pads with fuel tanks under
 // the station, one ship per agent, prompt scouts, and a status billboard.
+// Past Fleet.MAX_PADS agents, the ones omarchy.agents adds share one big
+// hangar with a badge each; their ships show only while they are out.
 Item {
   id: root
 
@@ -16,11 +18,14 @@ Item {
   readonly property var fleet: { sim.fleetVersion; return sim.fleetData }
   readonly property bool ready: !!ctx && !!fleet && !!sim.sprites.ships
 
-  function color(agent) { return sim.agentColors[agent] || Fleet.COLORS[agent] || "#ffffff" }
+  function color(agent) { return sim.agentColors[agent] || Fleet.colorFor(agent) }
+  readonly property var agents: ctx && ctx.roster ? ctx.roster.agents : Fleet.AGENTS
+  readonly property var padAgents: ctx && ctx.padAgents ? ctx.padAgents : Fleet.AGENTS
+  readonly property var shared: ctx && ctx.roster ? ctx.roster.shared : []
   function info(agent) { return fleet && fleet.agents && fleet.agents[agent] ? fleet.agents[agent] : { tokens_today: 0, prompts_today: 0 } }
   function totalTokens() {
     var sum = 0
-    for (var i = 0; i < Fleet.AGENTS.length; i++) sum += info(Fleet.AGENTS[i]).tokens_today || 0
+    for (var i = 0; i < agents.length; i++) sum += info(agents[i]).tokens_today || 0
     return sum
   }
 
@@ -30,10 +35,10 @@ Item {
 
   Item {
     visible: root.ready
-    x: root.ready ? root.viewRef.localX(root.ctx.base.x) - 150 : 0
     // Under the station; when the hangars sit under another place (one or two
-    // screens, zones.js), down between the middle hangars, clear of it.
-    y: root.ready ? root.ctx.H * (root.ctx.base.kind === "station" ? 0.66 : 0.8) : 0
+    // screens, zones.js), down between the middle hangars, clear of it (fleet.js).
+    x: root.ready ? root.viewRef.localX(root.ctx.billboard.x) - 150 : 0
+    y: root.ready ? root.ctx.billboard.y : 0
     width: 300; height: 64
 
     Rectangle {
@@ -75,7 +80,7 @@ Item {
   // ---------------------------------------------------------------- hangars
 
   Repeater {
-    model: Fleet.AGENTS
+    model: root.padAgents
 
     Item {
       id: hangar
@@ -90,6 +95,9 @@ Item {
 
       x: root.ready ? root.viewRef.localX(pad.x) : 0
       y: pad.y
+      // A crowded row on a narrow screen draws its hangars smaller (fleet.js).
+      scale: root.ready ? root.ctx.padScale : 1
+      transformOrigin: Item.TopLeft
 
       // Landing pad.
       Rectangle { x: -78; y: 0; width: 156; height: 12; color: "#4b5170"; border.color: "#2d2f45"; border.width: 2 }
@@ -140,7 +148,7 @@ Item {
         textFormat: Text.PlainText
         font.family: "monospace"; font.bold: true; font.pixelSize: 13
         color: root.color(hangar.agent)
-        text: Fleet.LABELS[hangar.agent] || hangar.agent
+        text: Fleet.label(hangar.agent, root.ctx)
       }
       Text {
         x: -78; y: 34
@@ -156,10 +164,99 @@ Item {
     }
   }
 
+  // ---------------------------------------------------------- shared hangar
+
+  Item {
+    id: big
+    readonly property var at: root.ready && root.ctx.hangar ? root.ctx.hangar : null
+    readonly property int cols: at ? at.cols : 1
+    readonly property int rows: Math.max(1, Math.ceil(root.shared.length / cols))
+    readonly property int tall: rows * 26 + 30
+    readonly property int out: {
+      root.sim.fleetVersion
+      var n = 0
+      for (var i = 0; i < root.shared.length; i++) {
+        var s = root.sim.ships[root.shared[i]]
+        if (s && s.mode !== "docked") n++
+      }
+      return n
+    }
+    readonly property int signedIn: {
+      if (!root.ctx || !root.ctx.roster) return 0
+      var n = 0
+      for (var i = 0; i < root.shared.length; i++) if (root.ctx.roster.ready[root.shared[i]]) n++
+      return n
+    }
+    // Half its width, as fleet.js' sharedHalf: the badges plus a frame.
+    readonly property real half: (cols * 39 + 48) / 2
+    visible: !!at
+    x: at ? root.viewRef.localX(at.x) : 0
+    y: at ? at.y : 0
+    scale: root.ready ? root.ctx.padScale : 1
+    transformOrigin: Item.TopLeft
+
+    // Pad and building.
+    Rectangle { x: -big.half; y: 0; width: big.half * 2; height: 12; color: "#4b5170"; border.color: "#2d2f45"; border.width: 2 }
+    Rectangle { x: -big.half + 30; y: 12; width: 8; height: 26; color: "#2d2f45" }
+    Rectangle { x: big.half - 38; y: 12; width: 8; height: 26; color: "#2d2f45" }
+    Rectangle {
+      x: -big.half + 12; y: -big.tall; width: big.half * 2 - 24; height: big.tall
+      color: "#1a1d30"; border.color: "#2d2f45"; border.width: 3
+    }
+    // Roof door: it glows while ships are out.
+    Rectangle {
+      x: -Math.min(44, big.half - 24); y: -big.tall - 6; width: Math.min(88, big.half * 2 - 48); height: 8
+      color: big.out > 0 ? "#ffd65a" : "#2d2f45"
+      opacity: big.out > 0 ? (Math.floor(root.t * 3) % 2 ? 1 : 0.5) : 1
+    }
+    // One badge per agent: lit when it is signed in, blinking while its ship is out.
+    Repeater {
+      model: root.shared
+      Rectangle {
+        id: badge
+        required property string modelData
+        required property int index
+        readonly property var ship: root.sim.ships[modelData] || null
+        readonly property bool away: !!ship && ship.mode !== "docked"
+        readonly property bool lit: !!root.ctx && !!root.ctx.roster.ready[modelData]
+        x: -big.half + 22 + (index % big.cols) * 39
+        y: -big.tall + 12 + Math.floor(index / big.cols) * 26
+        width: 34; height: 22; radius: 3
+        color: lit ? Qt.darker(root.color(modelData), 2.2) : "#14182c"
+        border.width: 2
+        border.color: away && Math.floor(root.t * 3 + index) % 2 ? "#ffd65a" : root.color(modelData)
+        opacity: lit || away ? 1 : 0.4
+        Text {
+          anchors.centerIn: parent
+          textFormat: Text.PlainText
+          font.family: "monospace"; font.bold: true; font.pixelSize: 11
+          color: badge.lit ? "#eef0f7" : root.color(badge.modelData)
+          text: Fleet.initials(root.ctx ? root.ctx.roster.names[badge.modelData] : badge.modelData)
+        }
+      }
+    }
+    Text {
+      x: -Math.max(big.half, 110); y: 18; width: Math.max(big.half, 110) * 2
+      horizontalAlignment: Text.AlignHCenter
+      textFormat: Text.PlainText
+      font.family: "monospace"; font.bold: true; font.pixelSize: 13
+      color: "#dfe8ff"
+      text: root.strings ? root.strings.t("hangar.title").arg(root.shared.length) : ""
+    }
+    Text {
+      x: -Math.max(big.half, 110); y: 34; width: Math.max(big.half, 110) * 2
+      horizontalAlignment: Text.AlignHCenter
+      textFormat: Text.PlainText
+      font.family: "monospace"; font.pixelSize: 11
+      color: "#a3a9c2"
+      text: root.strings ? root.strings.t("hangar.line").arg(big.signedIn).arg(big.out) : ""
+    }
+  }
+
   // ---------------------------------------------------------------- ships
 
   Repeater {
-    model: Fleet.AGENTS
+    model: root.agents
 
     Item {
       id: craft
@@ -169,8 +266,13 @@ Item {
       readonly property var ship: root.sim.ships[agent] || { agent: agent, mode: "docked", since: 0 }
       readonly property var pos: {
         root.sim.frame
-        return root.ready ? Fleet.position(ship, root.ctx, root.t, index) : { x: 0, y: 0, dir: -1, flame: 0 }
+        return root.ready ? Fleet.position(ship, root.ctx, root.t, index % Fleet.MAX_PADS) : { x: 0, y: 0, dir: -1, flame: 0 }
       }
+      // A ship of the shared hangar is inside it unless it is out flying.
+      readonly property bool inside: root.ready && !!root.ctx.pads[agent] && !!root.ctx.pads[agent].shared
+        && (ship.mode === "docked" || ship.mode === "warmup"
+            || (ship.mode === "inbound" && root.t - (ship.since || 0) >= Fleet.INBOUND))
+      visible: !inside
       readonly property var art: root.sim.sprites.ships ? root.sim.sprites.ships[agent] : null
       readonly property real sx: root.ready ? root.viewRef.localX(pos.x) : 0
 

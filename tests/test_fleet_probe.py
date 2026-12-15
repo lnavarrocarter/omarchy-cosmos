@@ -410,6 +410,45 @@ def snapshot(now=None, ollama_unit=None, use_hub=True, hub_client=None):
         self.assertNotIn('limit_used', snap['agents']['claude'])
         self.assertIsNone(fleet_probe.omarchy_quota('missing', self.now))
 
+    def test_roster_lists_omarchy_agents_beyond_the_core(self):
+        self.quota('claude')
+        self.quota('agy', name='Gemini', ready=True, limits=[], todayPrompts=0, todayTotalTokens=0)
+        self.quota('cursor', name='Cursor', ready=False, limits=[], todayPrompts=0, todayTotalTokens=0)
+        self.quota('grok', name='Grok', ready=True, limits=[], todayPrompts=2, todayTotalTokens=500)
+        self.quota('bad id', name='x')
+        directory = self.root / 'omarchy-usage'
+        (directory / 'zai.json').write_text(json.dumps({'schemaVersion': 1, 'id': 'other'}))
+        snap = fleet_probe.snapshot(now=self.now, use_hub=False)
+        # Signed in or used today only: Cursor, neither, gets no hangar.
+        self.assertEqual(snap['roster'], [{'id': 'agy', 'name': 'Gemini', 'ready': True},
+                                          {'id': 'grok', 'name': 'Grok', 'ready': True}])
+        self.assertNotIn('cursor', snap['agents'])
+        self.assertEqual(snap['agents']['grok']['tokens_today'], 500)
+        self.assertIsNone(snap['agents']['grok']['last_activity'])  # first look: no news yet
+        self.assertNotIn('someone@example.com', json.dumps(snap))
+        # More prompts later today: activity and a scout.
+        self.quota('grok', name='Grok', ready=True, limits=[], todayPrompts=3, todayTotalTokens=900)
+        snap = fleet_probe.snapshot(now=self.now + 30, use_hub=False)
+        self.assertEqual(snap['agents']['grok']['last_activity'], self.now + 30)
+        self.assertIn({'agent': 'grok', 'at': self.now + 30, 'tokens': 400}, snap['events'])
+        # Gone from omarchy.agents: gone from the roster and the cache.
+        (directory / 'grok.json').unlink()
+        snap = fleet_probe.snapshot(now=self.now + 60, use_hub=False)
+        self.assertEqual([r['id'] for r in snap['roster']], ['agy'])
+        self.assertNotIn('grok', json.loads(fleet_probe.CACHE.read_text())['roster'])
+        # Cursor starts being used: it appears, with a scout.
+        self.quota('cursor', name='Cursor', ready=False, limits=[], todayPrompts=1, todayTotalTokens=40)
+        snap = fleet_probe.snapshot(now=self.now + 90, use_hub=False)
+        self.assertIn({'id': 'cursor', 'name': 'Cursor', 'ready': False}, snap['roster'])
+        self.assertEqual(snap['agents']['cursor']['last_activity'], self.now + 90)
+
+    def test_roster_with_coordination_usage(self):
+        self.quota('kimi', name='Kimi', ready=True, limits=[])
+        with self.install_usage(self.STUB_USAGE):
+            snap = fleet_probe.snapshot(now=self.now, use_hub=False, usage_module=fleet_probe.load_usage())
+        self.assertEqual(snap['roster'], [{'id': 'kimi', 'name': 'Kimi', 'ready': True}])
+        self.assertIn('kimi', snap['agents'])
+
     def test_cli_rejects_option_like_unit(self):
         self.assertFalse(fleet_probe.UNIT.fullmatch('--since=x'))
         self.assertTrue(fleet_probe.UNIT.fullmatch('system:ollama'))

@@ -7,7 +7,8 @@ import "memory.js" as Memory
 // hangars 0-3, billboard 4, ships 5-8, moons 9-16, the castaway island 17,
 // and on it the dog 18, the cat 19 and the astronaut 20, then drifting rocks
 // 21-28 you can drag and throw, and the memory scene's cities on the planet
-// 29-48, then what a story waits for you to click or drag 49-50.
+// 29-48, then what a story waits for you to click or drag 49-50, then the
+// hangars of omarchy.agents' other agents 51-53 and their shared hangar 54.
 Item {
   id: layer
 
@@ -19,7 +20,7 @@ Item {
 
   function hitItem(i) { return [h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19, h20,
     h21, h22, h23, h24, h25, h26, h27, h28, h29, h30, h31, h32, h33, h34, h35, h36, h37, h38, h39, h40, h41, h42, h43,
-    h44, h45, h46, h47, h48, h49, h50][i] || null }
+    h44, h45, h46, h47, h48, h49, h50, h51, h52, h53, h54][i] || null }
 
   // ---------------------------------------------------- memory scene cities
   readonly property int firstCity: 29
@@ -97,16 +98,20 @@ Item {
     if (ship && ship.mode === "mission" && ship.workspace) lines.push(strings.t("mission.target").arg(ship.workspace))
     lines.push(strings.t("tokens.short").arg(Fleet.shortNumber(info.tokens_today || 0)))
     lines.push(strings.tn("prompts", info.prompts_today || 0).arg(info.prompts_today || 0))
-    if (agent === "local") lines.push(strings.t("fuel.solar"))
-    else if (info.login) lines.push(strings.t("fuel.login"))
-    else {
-      var pct = Math.round(Fleet.fuel(agent, info, sim.cfg.budgets) * 100)
-      lines.push(info.limit_window ? strings.t("fuel.window").arg(pct).arg(info.limit_window) : strings.t("fuel").arg(pct))
-      if (info.limit_source === "omarchy" && sim.cfg.fuelReserve > 0 && pct / 100 <= sim.cfg.fuelReserve)
-        lines.push(strings.t("fuel.reserve").arg(Math.round(sim.cfg.fuelReserve * 100)))
-    }
-    if (sim.canOpen("local.coordination")) lines.push(strings.t("open.coordination"))
+    lines = lines.concat(fuelLines(agent, info))
+    // Only the core four run Hub tasks, which Coordination shows.
+    if (Fleet.AGENTS.indexOf(agent) >= 0 && sim.canOpen("local.coordination")) lines.push(strings.t("open.coordination"))
     return lines
+  }
+
+  function fuelLines(agent, info) {
+    if (agent === "local") return [strings.t("fuel.solar")]
+    if (info.login) return [strings.t("fuel.login")]
+    var pct = Math.round(Fleet.fuel(agent, info, sim.cfg.budgets) * 100)
+    var out = [info.limit_window ? strings.t("fuel.window").arg(pct).arg(info.limit_window) : strings.t("fuel").arg(pct)]
+    if (info.limit_source === "omarchy" && sim.cfg.fuelReserve > 0 && pct / 100 <= sim.cfg.fuelReserve)
+      out.push(strings.t("fuel.reserve").arg(Math.round(sim.cfg.fuelReserve * 100)))
+    return out
   }
 
   // Screen point (in this layer) -> world, for dragging rocks.
@@ -140,6 +145,12 @@ Item {
     return null
   }
 
+  // A hangar's box, as big as it is drawn (fleet.js padScale).
+  function padBox(pad, what) {
+    var k = sim.fleetCtx.padScale || 1
+    return place(pad.x - 120 * k, pad.y - 80 * k, 210 * k, 135 * k, what)
+  }
+
   function geomFor(slot) {
     var ctx = sim.fleetCtx
     if (!ctx || !view || !strings) return none
@@ -148,12 +159,36 @@ Item {
       if (!sim.fleetData || !sim.cfg.fleet) return none
       agent = Fleet.AGENTS[slot]
       pad = ctx.pads[agent]
-      return place(pad.x - 120, pad.y - 80, 210, 135,
-        { target: "local.coordination", title: Fleet.LABELS[agent], lines: agentLines(agent) })
+      return padBox(pad, { target: "local.coordination", title: Fleet.label(agent, ctx), lines: agentLines(agent) })
+    }
+    if (slot >= 51 && slot <= 53) {
+      if (!sim.fleetData || !sim.cfg.fleet || !ctx.padAgents) return none
+      agent = ctx.padAgents[Fleet.AGENTS.length + slot - 51]
+      if (!agent) return none
+      pad = ctx.pads[agent]
+      return padBox(pad, { target: "", title: Fleet.label(agent, ctx), lines: agentLines(agent) })
+    }
+    if (slot === 54) {
+      if (!sim.fleetData || !sim.cfg.fleet || !ctx.hangar) return none
+      var shared = ctx.roster.shared
+      var k = ctx.padScale || 1
+      var half = Math.max((ctx.hangar.cols * 39 + 48) / 2, 110)
+      var tall = Math.max(1, Math.ceil(shared.length / ctx.hangar.cols)) * 26 + 30
+      var lines = [strings.t("hangar.tip")]
+      var asleep = 0
+      for (var i = 0; i < shared.length; i++) {
+        if (!ctx.roster.ready[shared[i]] && !(sim.ships[shared[i]] && sim.ships[shared[i]].mode !== "docked")) { asleep++; continue }
+        var info = sim.fleetData.agents ? (sim.fleetData.agents[shared[i]] || {}) : {}
+        if (lines.length < 9) lines.push(ctx.roster.names[shared[i]] + " · " + modeText(sim.ships[shared[i]]) + " · "
+          + fuelLines(shared[i], info)[0])
+      }
+      if (asleep) lines.push(strings.t("hangar.more").arg(asleep))
+      return place(ctx.hangar.x - half * k, ctx.hangar.y - (tall + 8) * k, 2 * half * k, (tall + 60) * k,
+        { target: "", title: "Hangar", lines: lines })
     }
     if (slot === 4) {
       if (!sim.fleetData || !sim.cfg.fleet) return none
-      return place(ctx.base.x - 150, ctx.H * 0.66, 300, 64,
+      return place(ctx.billboard.x - 150, ctx.billboard.y, 300, 64,
         { target: "local.coordination", title: "Hub",
           lines: [strings.t(sim.fleetData.hub && sim.fleetData.hub.online ? "hub.online" : "hub.offline")]
             .concat(sim.canOpen("local.coordination") ? [strings.t("open.coordination")] : []) })
@@ -165,7 +200,7 @@ Item {
       if (!ship || ship.mode === "docked" || ship.mode === "warmup") return none
       var p = Fleet.position(ship, ctx, sim.t, slot - 5)
       return place(p.x - 40, p.y - 25, 80, 50,
-        { target: "local.coordination", title: Fleet.LABELS[agent], lines: agentLines(agent) })
+        { target: "local.coordination", title: Fleet.label(agent, ctx), lines: agentLines(agent) })
     }
     if (slot >= 21 && slot <= 28) {
       if (!sim.cfg.throwRocks) return none
@@ -297,6 +332,10 @@ Item {
   HitBox { id: h48; slot: 48; host: layer }
   HitBox { id: h49; slot: 49; host: layer }
   HitBox { id: h50; slot: 50; host: layer }
+  HitBox { id: h51; slot: 51; host: layer }
+  HitBox { id: h52; slot: 52; host: layer }
+  HitBox { id: h53; slot: 53; host: layer }
+  HitBox { id: h54; slot: 54; host: layer }
 
   // Tooltip for whatever the pointer is over.
   // It fades and grows in, and keeps what it said while it fades out.
@@ -304,7 +343,7 @@ Item {
     id: tip
     readonly property var live: { layer.sim.frame; return layer.hoverSlot >= 0 ? layer.geomFor(layer.hoverSlot) : layer.none }
     // A story's own hint already says what to do with what it waits for.
-    readonly property bool on: layer.hoverSlot >= 0 && layer.hoverSlot < 49 && live.w > 0 && !layer.sim.heldRock
+    readonly property bool on: layer.hoverSlot >= 0 && (layer.hoverSlot < 49 || layer.hoverSlot > 50) && live.w > 0 && !layer.sim.heldRock
     property var g: layer.none
     onLiveChanged: if (live.w > 0) g = live
     opacity: on ? 1 : 0

@@ -203,6 +203,10 @@ presupuesto diario de tokens.
 - Cada prompt que envías lanza un explorador que cruza las pantallas.
 - Los episodios responden al trabajo de tus agentes: confeti cuando una tarea termina, el perro repara una nave cuando
   una falla, un signo de pregunta cuando un agente te espera.
+- Los demás agentes que conoce `omarchy.agents` (Gemini, Cursor, Grok…) se suman a la flota mientras estén activos:
+  con sesión o usados hoy. Mientras haya como mucho siete hangares, cada uno tiene el suyo; si son más, comparten un
+  hangar grande con una insignia cada uno y sus naves salen de ahí cuando suben sus prompts. La fila de hangares
+  siempre cabe en la pantalla del lugar bajo el que está, más junta o más pequeña si esa pantalla es angosta.
 - El widget de la barra muestra una luz de la flota y el combustible de cada agente.
 
 **Qué lee.** `fleet_probe.py` lee solo números: los tokens del día y la hora de los prompts en los registros de Claude

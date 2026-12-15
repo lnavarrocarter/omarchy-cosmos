@@ -45,6 +45,8 @@ COORDINATION_USAGE = COORDINATION / 'usage.py'
 OMARCHY_USAGE = HOME / '.local' / 'state' / 'omarchy' / 'agents' / 'usage'
 QUOTA_STALE = 30 * 60        # seconds, as the Hub's assigner
 QUOTA_MAX_FILE = 64 * 1024
+AGENT_ID = re.compile(r'[a-z0-9][a-z0-9_-]{0,31}')
+MAX_ROSTER = 40
 
 AGENTS = ('claude', 'codex', 'copilot', 'local')
 ENGINES = {'local', 'codex', 'claude', 'copilot'}
@@ -529,6 +531,7 @@ def load_cache():
     cache.setdefault('sources', {})
     cache.setdefault('turns', {})
     cache.setdefault('limits', {})
+    cache.setdefault('roster', {})
     return cache
 
 
@@ -563,15 +566,8 @@ def omarchy_quota(agent, now, directory=None):
     {'used': percent 0..100, 'window', 'resets', 'tier'} or {'login': True}.
     Only these numbers and labels are passed on (never account names).
     """
-    path = Path(directory or OMARCHY_USAGE) / (agent + '.json')
-    try:
-        info = os.lstat(path)
-        if not stat.S_ISREG(info.st_mode) or info.st_size > QUOTA_MAX_FILE or info.st_uid != os.getuid():
-            return None
-        value = json.loads(path.read_text())
-    except (OSError, ValueError):
-        return None
-    if not isinstance(value, dict) or value.get('schemaVersion') != 1:
+    value = read_omarchy(Path(directory or OMARCHY_USAGE) / (agent + '.json'))
+    if not value:
         return None
     if isinstance(value.get('authHelpText'), str) and value['authHelpText'].strip():
         return {'login': True}
@@ -598,6 +594,64 @@ def omarchy_quota(agent, now, directory=None):
 
 def clean_label(value):
     return re.sub(r'[\x00-\x1f\x7f]', '', value).strip()[:40] if isinstance(value, str) else ''
+
+
+def read_omarchy(path):
+    """One omarchy.agents usage file (schema 1, a regular file of ours), or None."""
+    try:
+        info = os.lstat(path)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > QUOTA_MAX_FILE or info.st_uid != os.getuid():
+            return None
+        value = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    return value if isinstance(value, dict) and value.get('schemaVersion') == 1 else None
+
+
+def extra_agents(cache, now, directory=None):
+    """(roster, agents, events) for the agents omarchy.agents knows beyond the core four.
+
+    The roster lists the active ones only: signed in, or used today (id,
+    display name, signed in or not); the rest get no hangar. Their numbers
+    are today's prompts and tokens as it counts them; a rise since the
+    previous probe is activity (the ship patrols) and a prompt event (a
+    scout). Every agent is still watched, so one that starts being used
+    shows up. Signed-in agents come first.
+    """
+    root = Path(directory or OMARCHY_USAGE)
+    try:
+        paths = sorted(root.glob('*.json'))[:MAX_ROSTER * 2]
+    except OSError:
+        return [], {}, []
+    today = local_day(now)
+    seen = cache['roster']
+    roster, agents, events = [], {}, []
+    for path in paths:
+        agent = path.stem
+        if agent in AGENTS or not AGENT_ID.fullmatch(agent):
+            continue
+        value = read_omarchy(path)
+        if not value or value.get('id') != agent:
+            continue
+        name = clean_label(value.get('name')) or agent
+        tokens = clamp_int(value.get('todayTotalTokens', 0), MAX_TOKENS * 1000)
+        prompts = clamp_int(value.get('todayPrompts', 0), 100000)
+        before = seen.get(agent) if isinstance(seen.get(agent), dict) else {}
+        last = before.get('at') if type(before.get('at')) in (int, float) else None
+        if before.get('day') == today and (prompts > before.get('prompts', 0) or tokens > before.get('tokens', 0)):
+            last = now
+            if prompts > before.get('prompts', 0):
+                events.append({'agent': agent, 'at': round(now, 3), 'tokens': max(0, tokens - before.get('tokens', 0))})
+        seen[agent] = {'day': today, 'prompts': prompts, 'tokens': tokens, 'at': last}
+        if value.get('ready') is not True and not prompts and not tokens:
+            continue
+        roster.append({'id': agent, 'name': name, 'ready': value.get('ready') is True})
+        agents[agent] = {'tokens_today': tokens, 'prompts_today': prompts,
+                         'last_activity': last if last and local_day(last) == today else None, 'busy': False}
+    for agent in [a for a in seen if not (root / (a + '.json')).exists()]:
+        del seen[agent]
+    roster.sort(key=lambda r: (not r['ready'], r['id']))
+    return roster[:MAX_ROSTER], {r['id']: agents[r['id']] for r in roster[:MAX_ROSTER]}, events
 
 
 def apply_quotas(agents, now, directory=None):
@@ -636,10 +690,13 @@ def snapshot(now=None, hub_client=None, use_hub=True, ollama_unit=None, journal_
             # The task list still comes from here; its tokens are already in usage.py's totals.
             hub = (hub_tasks(cache, now, hub_client, local_counted=True) if use_hub
                    else {'online': False, 'status': 'disabled', 'tasks': [], 'workspaces': []})
-            save_cache(cache, now)
             agents, events = result
+            roster, extras, extra_events = extra_agents(cache, now, quota_dir)
+            save_cache(cache, now)
+            agents.update(extras)
             apply_quotas(agents, now, quota_dir)
-            return {'time': round(now, 3), 'agents': agents, 'hub': hub, 'events': events, 'source': 'coordination'}
+            return {'time': round(now, 3), 'agents': agents, 'hub': hub, 'events': events + extra_events,
+                    'roster': roster, 'source': 'coordination'}
     cache = load_cache()
     midnight = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
     scan(cache, 'claude', recent_files(CLAUDE_ROOT, midnight), claude_record, now)
@@ -664,10 +721,12 @@ def snapshot(now=None, hub_client=None, use_hub=True, ollama_unit=None, journal_
         used = limit_used(cache['limits'].get(name), now)
         if used is not None:
             agents[name]['limit_used'] = used
+    roster, extras, extra_events = extra_agents(cache, now, quota_dir)
+    agents.update(extras)
     apply_quotas(agents, now, quota_dir)
-    events = [e for e in cache['events'] if now - e['at'] <= EVENT_WINDOW][-MAX_EVENTS:]
+    events = [e for e in cache['events'] if now - e['at'] <= EVENT_WINDOW][-MAX_EVENTS:] + extra_events
     save_cache(cache, now)
-    return {'time': round(now, 3), 'agents': agents, 'hub': hub, 'events': events}
+    return {'time': round(now, 3), 'agents': agents, 'hub': hub, 'events': events, 'roster': roster}
 
 
 def main():

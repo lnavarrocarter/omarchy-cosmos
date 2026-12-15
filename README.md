@@ -199,6 +199,10 @@ and a local model). Each one gets a hangar, a ship and a fuel tank sized by `bud
 - Episodes answer your agents' work: confetti when a task finishes, the dog repairs a ship when one fails, a question
   mark when an agent waits for you.
 - The bar widget shows a fleet light and the fuel per agent.
+- The other agents `omarchy.agents` knows (Gemini, Cursor, Grok…) join the fleet while they are active: signed in, or
+  used today. While there are at most seven hangars in all, each gets one; past that they share one big hangar with a
+  badge each, and their ships fly out of it when their prompt count rises. The row of hangars always fits on the screen
+  of the place it sits under, closer together or smaller when that screen is narrow.
 
 **What it reads.** `fleet_probe.py` reads usage numbers only: today's token counts and prompt times from the Claude Code
 (`~/.claude/projects`), Codex (`~/.codex/sessions`) and GitHub Copilot CLI (`~/.copilot/session-state`) session logs. Prompt and answer text is never read out. Its cache

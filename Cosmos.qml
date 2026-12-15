@@ -293,7 +293,7 @@ Item {
     story = null
     pendingEvent = null
     nextEpisode = t + Math.min(60, randRange(episodeRange()))
-    fleetCtx = Fleet.layout(world, attractors)
+    fleetCtx = Fleet.layout(world, attractors, fleetRoster, zones)
     fleetCtx.moons = moonMap
     layoutVersion++
   }
@@ -304,6 +304,17 @@ Item {
   readonly property var agentColors: {
     var out = ({})
     for (var a in Fleet.COLORS) out[a] = look.ships[a] || Fleet.COLORS[a]
+    var extra = fleetRoster.agents
+    for (var i = 0; i < extra.length; i++) if (!out[extra[i]]) out[extra[i]] = Fleet.colorFor(extra[i])
+    return out
+  }
+
+  // One ship sprite per agent: the core four from their kinds, the others
+  // omarchy.agents knows from fleet.js' shipKind and colorFor.
+  function shipSprites(shipColor) {
+    var out = ({})
+    var list = fleetRoster.agents
+    for (var i = 0; i < list.length; i++) out[list[i]] = Sprites.ship(Fleet.shipKind(list[i]), shipColor(list[i]))
     return out
   }
   property string spritesKey: ""
@@ -314,7 +325,7 @@ Item {
     if (sprites.planet && key === spritesKey) return
     var pal = Looks.palettes(look)
     // From look itself: agentColors may not have caught up yet in onLookChanged.
-    var shipColor = function(a) { return look.ships[a] || Fleet.COLORS[a] }
+    var shipColor = function(a) { return look.ships[a] || Fleet.colorFor(a) }
     var lay = Looks.HOME_LAYOUT[look.home] || Looks.HOME_LAYOUT.island
     var sp = ({
       planet: newPlanet(planetLight, quietPlanet()),
@@ -348,12 +359,7 @@ Item {
              Sprites.moon(13, 6, "#e0c48f"), Sprites.moon(17, 5, "#a9b8ff"), Sprites.moon(21, 7, "#f0a8a0"),
              Sprites.moon(25, 5, "#c9d98f"), Sprites.moon(29, 6, "#d8b4f0")],
       rock: [Sprites.rock(3, 9), Sprites.rock(7, 6), Sprites.rock(11, 4), Sprites.rock(19, 7)],
-      ships: ({
-        claude: Sprites.ship("hauler", shipColor("claude")),
-        codex: Sprites.ship("fighter", shipColor("codex")),
-        copilot: Sprites.ship("fighter", shipColor("copilot")),
-        local: Sprites.ship("solar", shipColor("local"))
-      }),
+      ships: shipSprites(shipColor),
       crate: Sprites.crate(),
       sun: [Sprites.sun(22, 0), Sprites.sun(22, 1)],
       rocket: Sprites.rocket(),
@@ -1262,6 +1268,8 @@ Item {
   // token use; ships launch, orbit, wait and come home from that.
   property var fleetData: null
   property var fleetCtx: null
+  // Who has a hangar (fleet.js roster): the core four plus omarchy.agents' others.
+  property var fleetRoster: Fleet.roster(null)
   property var ships: ({})
   property var scoutList: []
   property real lastSeenPrompt: -1
@@ -1273,17 +1281,28 @@ Item {
     if (!data || typeof data !== "object" || !data.agents || !data.hub) return
     if (!Array.isArray(data.hub.tasks)) data.hub.tasks = []
     if (!Array.isArray(data.events)) data.events = []
-    if (!fleetCtx) { fleetCtx = Fleet.layout(world, attractors); fleetCtx.moons = moonMap }
+    var crew = Fleet.roster(data)
+    if (crew.key !== fleetRoster.key) {
+      // New agents (or the shared hangar opening): new pads, and their ships.
+      fleetRoster = crew
+      fleetCtx = null
+      if (sprites.planet) {
+        var sp = Object.assign({}, sprites)
+        sp.ships = shipSprites(function(a) { return look.ships[a] || Fleet.colorFor(a) })
+        sprites = sp
+      }
+    }
+    if (!fleetCtx) { fleetCtx = Fleet.layout(world, attractors, fleetRoster, zones); fleetCtx.moons = moonMap }
     fleetData = data
     var ws = Array.isArray(data.hub.workspaces) ? data.hub.workspaces : []
     if (JSON.stringify(ws) !== JSON.stringify(workspaceNames)) { workspaceNames = ws; syncMoons() }
     var before = ships
     ships = Fleet.update(ships, data, fleetCtx, t, Number(cfg.interactiveSeconds) || 120)
-    var evs = Episodes.fleetEvents(before, ships, Fleet.LABELS, agentColors)
+    var evs = Episodes.fleetEvents(before, ships, Fleet.labels(fleetCtx), agentColors)
     for (var e = 0; e < evs.length; e++) fireEvent(evs[e].name, evs[e].vars)
     // Prompts already made before the scene started are not replayed.
     if (lastSeenPrompt < 0) lastSeenPrompt = Number(data.time) || 0
-    var r = Fleet.scouts(scoutList, data.events, lastSeenPrompt, t)
+    var r = Fleet.scouts(scoutList, data.events, lastSeenPrompt, t, fleetRoster.agents)
     if (r.lastSeen > lastSeenPrompt && fleetVersion > 0) fireEvent("prompt")
     scoutList = r.list
     lastSeenPrompt = r.lastSeen
@@ -1534,6 +1553,10 @@ Item {
         Region { item: sky.hitItem(48) }
         Region { item: sky.hitItem(49) }
         Region { item: sky.hitItem(50) }
+        Region { item: sky.hitItem(51) }
+        Region { item: sky.hitItem(52) }
+        Region { item: sky.hitItem(53) }
+        Region { item: sky.hitItem(54) }
       }
 
       readonly property var hyprMonitor: Hyprland.monitorFor(modelData)

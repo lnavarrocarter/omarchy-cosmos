@@ -15,9 +15,80 @@
 // tasks (local ones take a few seconds) are never invisible.
 // Every prompt also launches a scout that streaks across all screens.
 
+// The core four always have a hangar of their own. The other agents the
+// omarchy.agents plugin knows (fleet_probe.py's roster) get one too while
+// there are at most MAX_PADS hangars in all; past that they share one big
+// hangar with a badge each, and their ships fly out of it when they work.
 var AGENTS = ["claude", "codex", "copilot", "local"]
 var COLORS = { claude: "#ff9447", codex: "#4fd1c5", copilot: "#a78bfa", local: "#ffd65a" }
 var LABELS = { claude: "CLAUDE", codex: "CODEX", copilot: "COPILOT", local: "QWEN" }
+var KINDS = { claude: "hauler", codex: "fighter", copilot: "fighter", local: "solar" }
+var EXTRA_KINDS = ["needle", "saucer", "pod", "wing", "fighter", "hauler"]
+var MAX_PADS = 7
+var MAX_EXTRAS = 40
+var PAD_GAP = 440
+var ID = /^[a-z0-9][a-z0-9_-]{0,31}$/
+
+function hashOf(text) {
+  var n = 0
+  for (var i = 0; i < text.length; i++) n = (n * 31 + text.charCodeAt(i)) >>> 0
+  return n
+}
+
+function hexByte(v) {
+  var h = Math.max(0, Math.min(255, Math.round(v))).toString(16)
+  return h.length < 2 ? "0" + h : h
+}
+
+// A steady colour per agent id (hue from its name), for agents without one.
+function colorFor(agent) {
+  if (COLORS[agent]) return COLORS[agent]
+  var h = (hashOf(agent) % 360) / 60, s = 0.7, l = 0.62
+  var c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs(h % 2 - 1)), m = l - c / 2
+  var rgb = h < 1 ? [c, x, 0] : h < 2 ? [x, c, 0] : h < 3 ? [0, c, x] : h < 4 ? [0, x, c] : h < 5 ? [x, 0, c] : [c, 0, x]
+  return "#" + hexByte((rgb[0] + m) * 255) + hexByte((rgb[1] + m) * 255) + hexByte((rgb[2] + m) * 255)
+}
+
+function shipKind(agent) {
+  return KINDS[agent] || EXTRA_KINDS[hashOf(agent) % EXTRA_KINDS.length]
+}
+
+// Two letters for a badge: "Grok Bot" -> "GB", "Gemini" -> "GE".
+function initials(name) {
+  var words = String(name || "").replace(/[^A-Za-z0-9 ]/g, " ").trim().split(/ +/)
+  var out = words.length > 1 ? words[0][0] + words[1][0] : (words[0] || "?").substr(0, 2)
+  return out.toUpperCase()
+}
+
+// Who has a hangar, from the probe's roster (fleet_probe.py lists only the
+// agents that are signed in or were used today): { agents, solo, shared, names, ready, key }.
+function roster(fleet) {
+  var list = fleet && Array.isArray(fleet.roster) ? fleet.roster : []
+  var extras = [], names = {}, ready = {}
+  for (var i = 0; i < list.length && extras.length < MAX_EXTRAS; i++) {
+    var r = list[i]
+    if (!r || typeof r.id !== "string" || !ID.test(r.id) || AGENTS.indexOf(r.id) >= 0 || names[r.id]) continue
+    extras.push(r.id)
+    names[r.id] = typeof r.name === "string" && r.name ? r.name.substr(0, 24) : r.id
+    ready[r.id] = r.ready === true
+  }
+  var together = AGENTS.length + extras.length > MAX_PADS
+  return { agents: AGENTS.concat(extras), solo: together ? [] : extras, shared: together ? extras : [],
+           names: names, ready: ready, key: extras.join(",") + (together ? "|shared" : "") }
+}
+
+function label(agent, ctx) {
+  if (LABELS[agent]) return LABELS[agent]
+  var name = ctx && ctx.roster && ctx.roster.names[agent]
+  return (name || agent).toUpperCase()
+}
+
+function labels(ctx) {
+  var out = {}
+  var list = ctx && ctx.roster ? ctx.roster.agents : AGENTS
+  for (var i = 0; i < list.length; i++) out[list[i]] = label(list[i], ctx)
+  return out
+}
 var TRANSIT = 14
 var INBOUND = 14
 var HOVER_IN = 10
@@ -30,7 +101,30 @@ function find(attractors, kind) {
   return null
 }
 
-function layout(world, attractors) {
+// How far a hangar reaches left and right of its pad's centre: the fuel tank
+// on the left, the pad on the right; the shared hangar grows with its badges.
+var PAD_LEFT = 112
+var PAD_RIGHT = 78
+var BADGE = 39
+var BADGE_COLS = 7
+var ROW_MARGIN = 24
+var MIN_GAP = 12
+
+function sharedCols(n) { return Math.max(1, Math.min(BADGE_COLS, n)) }
+function sharedHalf(n) { return (sharedCols(n) * BADGE + 48) / 2 }
+
+// The screen that holds point x: zones from Cosmos.qml ({ x centre, w, h,
+// y0 }), or the whole world when there are none.
+function screenAt(world, zones, x) {
+  var list = Array.isArray(zones) ? zones : []
+  for (var i = 0; i < list.length; i++) {
+    var z = list[i]
+    if (x >= z.x - z.w / 2 && x < z.x + z.w / 2) return { x0: z.x - z.w / 2, w: z.w, h: z.h || world.height, y0: z.y0 || 0 }
+  }
+  return { x0: 0, w: world.width, h: world.height, y0: 0 }
+}
+
+function layout(world, attractors, crew, zones) {
   var planet = find(attractors, "planet")
   var castaway = find(attractors, "castaway")
   var station = find(attractors, "station")
@@ -38,11 +132,47 @@ function layout(world, attractors) {
   // far off to the side of its screen to hold them.
   function full(a) { return a && !(a.scale < 1) ? a : null }
   var base = full(station) || full(castaway) || full(planet) || { x: world.width / 2, y: world.height / 2 }
-  var spread = [-660, -220, 220, 660]
-  var pads = {}
-  for (var i = 0; i < AGENTS.length; i++)
-    pads[AGENTS[i]] = { x: base.x + spread[i], y: world.height * 0.83 }
-  return { W: world.width, H: world.height, planet: planet, castaway: castaway, station: station, base: base, pads: pads }
+  crew = crew || roster(null)
+  var padAgents = AGENTS.concat(crew.solo)
+  // One row on the base's own screen: centred on the base, PAD_GAP between
+  // pad centres when there is room, closer when not, and smaller still
+  // (scale) when even MIN_GAP does not fit. The shared hangar closes the row.
+  var items = padAgents.map(function(a) { return { agent: a, left: PAD_LEFT, right: PAD_RIGHT } })
+  if (crew.shared.length) items.push({ agent: "", left: sharedHalf(crew.shared.length), right: sharedHalf(crew.shared.length) })
+  var scr = screenAt(world, zones, base.x)
+  var room = Math.max(200, scr.w - 2 * ROW_MARGIN)
+  var widths = 0
+  for (var i = 0; i < items.length; i++) widths += items[i].left + items[i].right
+  var gaps = items.length - 1
+  var gap = gaps > 0 ? Math.min(PAD_GAP - PAD_LEFT - PAD_RIGHT, (room - widths) / gaps) : 0
+  var scale = 1
+  if (gap < MIN_GAP) {
+    gap = MIN_GAP
+    scale = Math.max(0.4, room / (widths + gaps * MIN_GAP))
+  }
+  var rowW = (widths + gaps * gap) * scale
+  var lo = scr.x0 + ROW_MARGIN, hi = scr.x0 + scr.w - ROW_MARGIN
+  var left = Math.max(lo, Math.min(hi - rowW, base.x - rowW / 2))
+  var y = scr.y0 + scr.h * 0.83
+  var pads = {}, hangar = null, x = left
+  for (var j = 0; j < items.length; j++) {
+    var it = items[j]
+    var cx = x + it.left * scale
+    if (it.agent) pads[it.agent] = { x: cx, y: y }
+    else hangar = { x: cx, y: y, cols: sharedCols(crew.shared.length) }
+    x = cx + (it.right + gap) * scale
+  }
+  if (hangar) for (var s = 0; s < crew.shared.length; s++) pads[crew.shared[s]] = { x: hangar.x, y: y - 20, shared: true }
+  // The billboard: under the station, or else down between the two hangars
+  // nearest the middle of the row.
+  var board = { x: base.x, y: scr.y0 + scr.h * 0.66 }
+  if (base !== station) {
+    var xs = padAgents.map(function(a) { return pads[a].x }).concat(hangar ? [hangar.x] : [])
+    var mid = Math.floor(xs.length / 2)
+    board = { x: xs.length > 1 ? (xs[mid - 1] + xs[mid]) / 2 : base.x, y: scr.y0 + scr.h * 0.8 }
+  }
+  return { W: world.width, H: world.height, planet: planet, castaway: castaway, station: station, base: base, pads: pads,
+           roster: crew, padAgents: padAgents, hangar: hangar, padScale: scale, billboard: board }
 }
 
 function wrapDelta(d, size) {
@@ -192,12 +322,14 @@ function update(ships, fleet, ctx, t, interactiveWindow) {
   var agents = (fleet && fleet.agents) || {}
   var now = (fleet && fleet.time) || 0
   var next = {}
-  for (var i = 0; i < AGENTS.length; i++) {
-    var agent = AGENTS[i]
+  var list = ctx && ctx.roster ? ctx.roster.agents : AGENTS
+  for (var i = 0; i < list.length; i++) {
+    var agent = list[i]
     var prev = ships[agent] || { agent: agent, mode: "docked", since: t, taskId: null, result: null, from: null }
     var d = decide(prev, agents[agent], tasks, now, t, interactiveWindow)
     if (d.mode !== prev.mode || (d.taskId && d.taskId !== prev.taskId)) {
-      var here = position(prev, ctx, t, i)
+      // Orbits, hover spots and patrol lanes repeat every MAX_PADS ships.
+      var here = position(prev, ctx, t, i % MAX_PADS)
       next[agent] = { agent: agent, mode: d.mode, since: t, taskId: d.taskId, result: d.result,
                       workspace: d.workspace || prev.workspace || "", from: { x: here.x, y: here.y } }
     } else {
@@ -209,14 +341,15 @@ function update(ships, fleet, ctx, t, interactiveWindow) {
 }
 
 // New scouts for prompts newer than lastSeen.
-function scouts(existing, events, lastSeen, t) {
+function scouts(existing, events, lastSeen, t, known) {
+  known = known || AGENTS
   var list = []
   for (var i = 0; i < existing.length; i++) if (t - existing[i].start < SCOUT_LIFE) list.push(existing[i])
   var newest = lastSeen
   var stagger = 0
   for (var j = 0; j < (events || []).length; j++) {
     var ev = events[j]
-    if (!(ev.at > lastSeen) || AGENTS.indexOf(ev.agent) < 0) continue
+    if (!(ev.at > lastSeen) || known.indexOf(ev.agent) < 0) continue
     newest = Math.max(newest, ev.at)
     list.push({ agent: ev.agent, start: t + stagger, tokens: ev.tokens || 0, seed: (ev.at * 1000) % 997 / 997 })
     stagger += 0.8
@@ -256,7 +389,8 @@ function shortNumber(n) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { AGENTS: AGENTS, layout: layout, position: position, decide: decide, update: update,
+  module.exports = { AGENTS: AGENTS, screenAt: screenAt, COLORS: COLORS, MAX_PADS: MAX_PADS, roster: roster, colorFor: colorFor,
+    shipKind: shipKind, initials: initials, label: label, labels: labels, layout: layout, position: position, decide: decide, update: update,
     scouts: scouts, scoutPosition: scoutPosition, fuel: fuel, shortNumber: shortNumber, TRANSIT: TRANSIT, INBOUND: INBOUND,
     MIN_MISSION: MIN_MISSION }
 }

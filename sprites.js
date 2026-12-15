@@ -280,6 +280,42 @@ var SHIPS = {
     ".......KK.........",
     "....AAaAAaAA......",
     "....AaAAaAAa......"
+  ],
+  // The ships of the other agents omarchy.agents knows (fleet.js shipKind).
+  needle: [
+    "..........KKK...",
+    "....KKKKKKXXXK..",
+    "KKWWVVWWWWWWXXKK",
+    "....KKKKKKxxxK..",
+    "..........KKK..."
+  ],
+  saucer: [
+    ".....KKKKK......",
+    "....KVVBBWK.....",
+    ".KKKKKKKKKKKKK..",
+    "KXXXWXXXWXXXXXK.",
+    ".KxxxxxxxxxxxK..",
+    "...KKK...KKK...."
+  ],
+  pod: [
+    "....KKKKK.....",
+    "..KKXXXXXKK...",
+    ".KVVWWWWWXXK..",
+    "KXVVWWNNWWXKKK",
+    ".KXWWWWWWXXK..",
+    "..KKxxxxxKK...",
+    "....KKKKK....."
+  ],
+  wing: [
+    "........KKKKK.....",
+    ".........KXXXK....",
+    "...KKKKKKKXXXXKK..",
+    ".KKWVVWWWWWWWWXXKK",
+    "KXXWVVWWWWWWWWWXKK",
+    ".KKWWWWWWWWWWWXXKK",
+    "...KKKKKKKxxxxKK..",
+    ".........KxxxK....",
+    "........KKKKK....."
   ]
 }
 
