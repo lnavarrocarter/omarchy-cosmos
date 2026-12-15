@@ -61,7 +61,9 @@ To keep Cosmos on some monitors only, list them in `monitors`.
 
 ### Episodes
 
-107 short stories:
+107 short stories. They play like a deck of cards: one comes back only after most of the others that can play
+at that moment have had their turn, and Cosmos remembers what played in `~/.config/cosmos/episodes.json`, so a
+restart does not shuffle the deck again.
 
 - A UFO abducts a cow.
 - The dog sneaks out to fight pirates while the astronaut sleeps.

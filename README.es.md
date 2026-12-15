@@ -63,7 +63,9 @@ Para dejar Cosmos solo en algunos monitores, ponlos en `monitors`.
 
 ### Episodios
 
-107 historias cortas:
+107 historias cortas. Se juegan como un mazo de cartas: una vuelve solo después de que la mayoría de las que
+pueden salir en ese momento tuvo su turno, y Cosmos recuerda lo que salió en `~/.config/cosmos/episodes.json`,
+así que reiniciar no vuelve a barajar.
 
 - Un ovni abduce una vaca.
 - El perro se escapa a pelear contra piratas mientras el astronauta duerme.

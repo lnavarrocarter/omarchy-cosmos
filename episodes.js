@@ -200,7 +200,13 @@ function weight(id, now) {
   return Math.max(0, w)
 }
 
-// Weighted random pick among what may play now, skipping the last few.
+// How many past episodes are remembered (Cosmos keeps them on disk).
+var MEMORY = 120
+
+// Weighted random pick among what may play now, skipping the recent ones:
+// like a deck of cards, an episode comes back only after most of the others
+// that may play now have had their turn (a quarter of them stay in the pool,
+// so weights and seasonal boosts still matter).
 function pick(rand, recent, ctx, now) {
   var list = ids().filter(function(id) { return eligible(id, ctx, now) && weight(id, now) > 0 })
   return choose(rand, list, recent || [], now)
@@ -208,9 +214,13 @@ function pick(rand, recent, ctx, now) {
 
 function choose(rand, list, recent, now) {
   if (!list.length) return ""
-  var avoid = Math.min(recent.length, list.length - 1, 8)
-  var skip = recent.slice(recent.length - avoid)
-  var pool = list.filter(function(id) { return skip.indexOf(id) < 0 })
+  var keep = Math.max(1, Math.ceil(list.length / 4))
+  var skip = {}, blocked = 0
+  for (var k = recent.length - 1; k >= 0 && blocked < list.length - keep; k--) {
+    if (skip[recent[k]] || list.indexOf(recent[k]) < 0) continue
+    skip[recent[k]] = true; blocked++
+  }
+  var pool = list.filter(function(id) { return !skip[id] })
   var total = 0
   for (var i = 0; i < pool.length; i++) total += weight(pool[i], now)
   var r = rand() * total
@@ -649,5 +659,5 @@ if (typeof module !== "undefined") {
     fleetEvents: fleetEvents, forEvent: forEvent, resolve: resolve,
     catalog: catalog, get: get, ids: ids, length: length,
     buildArt: buildArt, GAITS: GAITS, anchor: anchor, available: available, matches: matches, eligible: eligible,
-    weight: weight, pick: pick, state: state, coord: coord }
+    weight: weight, pick: pick, MEMORY: MEMORY, state: state, coord: coord }
 }

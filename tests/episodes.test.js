@@ -260,3 +260,22 @@ test("world positions centre on a screen, never on the bezel between two", () =>
   const plain = E.state("mothership", 40, Object.assign({}, ctx, { mid: undefined }))
   assert.ok(Math.abs(plain.actors.find((a) => /^s3_mother/.test(a.sprite)).x - W / 2) < 40)
 })
+
+test("pick plays like a deck: most episodes before any comes back", () => {
+  const ctx = { W: 6400, H: 1080, castaway: {}, planet: {}, station: {}, sun: {}, moon: {} }
+  const now = { hour: 14, month: 3, weekday: 2, cpu: 0.2, ram: 0.4, scene: "idle", home: "island", special: [] }
+  const list = E.ids().filter((id) => E.eligible(id, ctx, now) && E.weight(id, now) > 0)
+  let seed = 3
+  const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
+  let recent = []
+  const firstRepeat = []
+  for (let i = 0; i < list.length * 3; i++) {
+    const id = E.pick(rand, recent, ctx, now)
+    const back = recent.lastIndexOf(id)
+    if (back >= 0) firstRepeat.push(recent.length - back)
+    recent = recent.concat(id).slice(-E.MEMORY)
+  }
+  assert.ok(Math.min(...firstRepeat) >= Math.floor(list.length * 0.75) - 1,
+    "an episode came back after only " + Math.min(...firstRepeat) + " of " + list.length)
+  assert.strictEqual(new Set(recent.slice(-list.length * 2)).size, list.length, "every episode had its turn")
+})

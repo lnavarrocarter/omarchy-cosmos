@@ -703,7 +703,22 @@ Item {
   property real episodeStart: -1000
   property real episodeEnd: -1000
   property real nextEpisode: 60
+  // What played lately (so it does not come back soon) and how often each
+  // episode has played, kept across restarts in episodes.json.
   property var recentEpisodes: []
+  property var episodePlays: ({})
+  FileView {
+    id: episodesFile
+    path: root.configDir + "/episodes.json"
+    printErrors: false
+    onLoaded: {
+      try {
+        var d = JSON.parse(text())
+        if (Array.isArray(d.recent)) root.recentEpisodes = d.recent.filter(function(id) { return typeof id === "string" }).slice(-Episodes.MEMORY)
+        if (d.plays && typeof d.plays === "object") root.episodePlays = d.plays
+      } catch (e) {}
+    }
+  }
   property var episodeState: null
 
   function episodeRange() {
@@ -778,9 +793,13 @@ Item {
     episode = name
     episodeStart = t
     episodeEnd = t + len
-    var recent = recentEpisodes.slice(-15)
+    var recent = recentEpisodes.slice(1 - Episodes.MEMORY)
     recent.push(name)
     recentEpisodes = recent
+    var plays = Object.assign({}, episodePlays)
+    plays[name] = (Number(plays[name]) || 0) + 1
+    episodePlays = plays
+    episodesFile.setText(JSON.stringify({ recent: recentEpisodes, plays: episodePlays }) + "\n")
     var ep = Episodes.get(name)
     if (ep.island && ep.island.scene && ctx.castaway) enterScene(ep.island.scene, len + 4)
     episodeState = Episodes.state(name, 0, ctx)
