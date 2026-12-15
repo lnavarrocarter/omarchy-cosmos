@@ -273,12 +273,17 @@ Item {
         && (ship.mode === "docked" || ship.mode === "warmup"
             || (ship.mode === "inbound" && root.t - (ship.since || 0) >= Fleet.INBOUND))
       visible: !inside
-      readonly property var art: root.sim.sprites.ships ? root.sim.sprites.ships[agent] : null
+      // Its ship as worn as its plan is spent (fleet.js wear), or always new.
+      readonly property int wear: root.sim.cfg.shipWear === false ? 0 : Fleet.wear(agent, root.info(agent), root.sim.cfg.budgets)
+      readonly property var art: {
+        var worn = root.sim.cfg.shipWear !== false && root.sim.sprites.shipWear ? root.sim.sprites.shipWear[agent] : null
+        return worn ? worn[craft.wear] : root.sim.sprites.ships ? root.sim.sprites.ships[agent] : null
+      }
       readonly property real sx: root.ready ? root.viewRef.localX(pos.x) : 0
 
-      // Smoke trail when a task failed.
+      // Smoke trail when a task failed, and a thin one from a wreck in flight.
       Repeater {
-        model: craft.pos.smoke ? 6 : 0
+        model: craft.pos.smoke ? 6 : craft.wear >= 3 && craft.pos.flame > 0 ? 3 : 0
         Rectangle {
           required property int index
           readonly property real age: ((root.t * 1.5 + index / 6) % 1)
@@ -312,6 +317,24 @@ Item {
         mirrored: craft.pos.dir > 0
         x: craft.sx - width / 2
         y: craft.pos.y - height / 2
+      }
+
+      // A brand-new ship (plenty of plan left) glints now and then.
+      Repeater {
+        model: craft.wear === 0 && root.sim.cfg.shipWear !== false ? 2 : 0
+        Rectangle {
+          required property int index
+          readonly property real phase: (root.t * 0.45 + craft.index * 0.37 + index * 0.5) % 1
+          visible: phase < 0.18
+          width: 3; height: 3
+          rotation: 45
+          color: "#ffffff"
+          opacity: 1 - Math.abs(phase - 0.09) / 0.09
+          x: craft.sx + (index ? 14 : -18) - 1
+          y: craft.pos.y + (index ? -10 : 4) - 1
+          Rectangle { anchors.centerIn: parent; width: 9; height: 1; color: "#ffffff"; opacity: 0.6; rotation: -45 }
+          Rectangle { anchors.centerIn: parent; width: 1; height: 9; color: "#ffffff"; opacity: 0.6; rotation: -45 }
+        }
       }
 
       PixelSprite {

@@ -7,6 +7,8 @@ import qs.Commons as Commons
 import qs.Ui
 import "looks.js" as Looks
 import "sprites.js" as Sprites
+import "fleet.js" as Fleet
+import "aisetup.js" as AiSetup
 
 // Cosmos Studio: make the scene your own. A card on the right of the
 // focused screen, over a live view of that screen's scene. At its top a
@@ -24,6 +26,7 @@ Item {
   function open() {
     if (!thumbs) buildThumbs()
     opened = true
+    detect()
     Qt.callLater(function() { keys.forceActiveFocus() })
   }
   function close() { opened = false; resetArmed = false }
@@ -37,6 +40,8 @@ Item {
   readonly property color fg: Commons.Color.menu.text
   readonly property color accent: Commons.Color.accent
   readonly property string autoLabel: strings.t("studio.color.auto")
+  // For the inline components below, which cannot see `strings`.
+  function tr(key) { return strings.t(key) }
   readonly property string useAutoLabel: strings.t("studio.color.useAuto")
 
   // ---------------------------------------------------------------- saving, undo
@@ -50,6 +55,168 @@ Item {
   }
   function save(patch) { if (!sim) return; remember(); sim.saveConfig(patch) }
   function saveLook(part, value) { var l = ({}); l[part] = value; save({ look: l }) }
+
+  // ---------------------------------------------------------------- agents and AI
+
+  // cfg.ai as written may lack newer keys: read it over the defaults.
+  readonly property var ai: {
+    var out = ({ engine: "auto", ollamaUrl: "http://127.0.0.1:11434", ollamaModel: "", claude: false, claudeModel: "",
+                 hub: false, hubAgent: "auto", hubWorkspace: "" })
+    var c = cfg.ai || ({})
+    for (var k in c) out[k] = c[k]
+    return out
+  }
+  function saveAi(patch) {
+    var a = JSON.parse(JSON.stringify(ai))
+    for (var k in patch) a[k] = patch[k]
+    save({ ai: a })
+  }
+  // ---------------------------------------------------------------- what this computer has
+
+  // agents_detect.py's answer: agents (omarchy.agents and CLIs), the Hub,
+  // Ollama and Claude's API key. Looked for each time the Studio opens.
+  property var detected: null
+  property bool detecting: false
+  property var proposal: null       // AiSetup.recommend, waiting for "Apply"
+  property bool advanced: false
+
+  function detect() {
+    if (!sim || detectProc.running) return
+    detecting = true
+    detectProc.command = ["python3", sim.pluginPath("agents_detect.py"), "--ollama-url", String(ai.ollamaUrl || "http://127.0.0.1:11434")]
+    detectProc.running = true
+  }
+  Process {
+    id: detectProc
+    stdout: StdioCollector {
+      onStreamFinished: {
+        studio.detecting = false
+        var d
+        try { d = JSON.parse(String(text || "")) } catch (e) { return }
+        if (d && typeof d === "object" && Array.isArray(d.agents)) studio.detected = d
+      }
+    }
+    onExited: studio.detecting = false
+  }
+
+  readonly property var hubInfo: detected && detected.hub ? detected.hub
+    : (sim && sim.fleetData && sim.fleetData.hub ? sim.fleetData.hub : ({}))
+  readonly property var hubWorkspaces: Array.isArray(hubInfo.workspaces) ? hubInfo.workspaces : []
+  // The Hub's options show only where the Hub is installed.
+  readonly property bool hubPresent: !detected || !!(detected.hub && detected.hub.installed)
+  readonly property var ollamaModels: detected && detected.ollama && Array.isArray(detected.ollama.models) ? detected.ollama.models : []
+  readonly property var hubAgentOptions: {
+    var out = [{ value: "auto", label: strings.t("studio.hubAi.auto") }, { value: "local", label: strings.t("studio.localModel") }]
+    var have = hubInfo.agents || []
+    var names = { claude: "Claude", codex: "Codex", copilot: "Copilot" }
+    for (var a in names) if (!detected || have.indexOf(a) >= 0) out.push({ value: a, label: names[a] })
+    return out
+  }
+  readonly property var nowEngine: detected ? AiSetup.effective(ai, detected) : null
+  readonly property string nowText: {
+    if (!nowEngine) return ""
+    var name = strings.t("studio.engine." + nowEngine.engine)
+    if (nowEngine.engine === "hub")
+      return name + " · " + (nowEngine.detail ? nowEngine.detail : strings.t("studio.hubAi.auto"))
+    return nowEngine.detail ? name + " · " + nowEngine.detail : name
+  }
+  // One line per thing found, for the AI tab.
+  readonly property var foundLines: {
+    if (!detected) return []
+    var out = []
+    var list = detected.agents || []
+    var shown = 0, rest = 0
+    for (var i = 0; i < list.length; i++) {
+      var a = list[i]
+      if (!a.ready && !a.cli) { rest++; continue }
+      // Local models have no account: they are just installed.
+      var bits = [a.id === "local" ? strings.t("studio.agent.localCaption")
+        : a.ready ? strings.t("studio.found.signedIn") : strings.t("studio.found.signedOut")]
+      if (a.plan) bits.push(a.plan)
+      if (a.cli) bits.push(strings.t("studio.found.cli").arg(a.cli))
+      out.push({ ok: a.ready || !!a.cli, text: a.name + " · " + bits.join(" · ") })
+      shown++
+    }
+    if (!shown) out.push({ ok: false, text: strings.t("studio.found.noAgents") })
+    if (rest) out.push({ ok: false, text: strings.t("studio.found.more").arg(rest) })
+    var hub = detected.hub || {}
+    out.push({ ok: !!hub.online, text: !hub.installed ? strings.t("studio.found.hubMissing")
+      : !hub.configured ? strings.t("studio.found.hubUnconfigured")
+      : hub.online ? strings.t("studio.found.hubOnline").arg((hub.agents || []).join(", ") || "-")
+      : strings.t("studio.found.hubOffline") })
+    var ol = detected.ollama || {}
+    out.push({ ok: !!ol.online && (ol.models || []).length > 0, text: ol.online
+      ? strings.t("studio.found.ollama").arg((ol.models || []).length) : strings.t("studio.found.ollamaOff") })
+    var cl = detected.claude || {}
+    out.push({ ok: !!cl.key && !!cl.sdk, text: cl.key && cl.sdk ? strings.t("studio.found.claudeOk")
+      : cl.key ? strings.t("studio.found.claudeNoSdk") : strings.t("studio.found.claudeNoKey") })
+    return out
+  }
+
+  // Every agent the Studio can dress or hide: the core four, the ones
+  // omarchy.agents reports, and any hidden one it no longer lists.
+  readonly property var hidden: Array.isArray(cfg.hiddenAgents) ? cfg.hiddenAgents : []
+  readonly property var rosterList: sim && sim.fleetData && Array.isArray(sim.fleetData.roster) ? sim.fleetData.roster : []
+  function detectedAgent(a) {
+    var list = detected && Array.isArray(detected.agents) ? detected.agents : []
+    for (var i = 0; i < list.length; i++) if (list[i].id === a) return list[i]
+    return null
+  }
+  function rosterAgent(a) {
+    for (var i = 0; i < rosterList.length; i++) if (rosterList[i] && rosterList[i].id === a) return rosterList[i]
+    return null
+  }
+  readonly property var knownAgents: {
+    var out = Fleet.AGENTS.slice()
+    var found = detected && Array.isArray(detected.agents) ? detected.agents : []
+    for (var k = 0; k < found.length; k++) if (out.indexOf(found[k].id) < 0) out.push(found[k].id)
+    for (var i = 0; i < rosterList.length; i++) if (rosterList[i] && out.indexOf(rosterList[i].id) < 0) out.push(rosterList[i].id)
+    for (var j = 0; j < hidden.length; j++) if (out.indexOf(hidden[j]) < 0) out.push(hidden[j])
+    return out
+  }
+  // In use here: the core four, and any agent signed in, installed or with a ship now.
+  function agentActive(a) {
+    if (Fleet.AGENTS.indexOf(a) >= 0) return true
+    var d = detectedAgent(a), r = rosterAgent(a)
+    return !!(d && (d.ready || d.cli)) || !!r
+  }
+  readonly property var activeAgents: knownAgents.filter(function(a) { return agentActive(a) })
+  readonly property var otherAgents: knownAgents.filter(function(a) { return !agentActive(a) })
+  property bool showOtherAgents: false
+  function agentName(a) {
+    var d = detectedAgent(a), r = rosterAgent(a)
+    if (a === "local") return strings.t("studio.localModel")
+    if (d) return d.name
+    if (r) return r.name
+    return Fleet.LABELS[a] ? Fleet.LABELS[a].charAt(0) + Fleet.LABELS[a].slice(1).toLowerCase() : a
+  }
+  // A short line under each agent: signed in, its plan, its CLI.
+  function agentCaption(a) {
+    var d = detectedAgent(a), r = rosterAgent(a)
+    var bits = []
+    if (a === "local") bits.push(strings.t("studio.agent.localCaption"))
+    else if ((d && d.ready) || (r && r.ready)) bits.push(strings.t("studio.found.signedIn"))
+    else if (d || r) bits.push(strings.t("studio.found.signedOut"))
+    if (d && d.plan) bits.push(d.plan)
+    if (d && d.cli) bits.push(strings.t("studio.found.cli").arg(d.cli))
+    return bits.join(" · ")
+  }
+  function toggleHidden(a) {
+    var h = hidden.slice()
+    var i = h.indexOf(a)
+    if (i >= 0) h.splice(i, 1); else h.push(a)
+    save({ hiddenAgents: h })
+  }
+  // The agent whose colours are open in the Fleet tab.
+  property string shipAgent: ""
+
+  // Choosing Claude or the Hub as the engine turns it on as well.
+  function pickEngine(v) {
+    var patch = ({ engine: v })
+    if (v === "claude") patch.claude = true
+    if (v === "hub") patch.hub = true
+    saveAi(patch)
+  }
   function undo() {
     if (!sim || !history.length) return
     var h = history.slice()
@@ -112,10 +279,12 @@ Item {
     if (!text || aiBusy || !sim) return
     aiBusy = true
     aiStatus = strings.t("studio.ai.working")
-    var ai = cfg.ai || ({})
-    planetProc.command = ["python3", sim.pluginPath("planet_ai.py"), "--engine", String(ai.engine || "auto"),
-      "--ollama-url", String(ai.ollamaUrl || "http://127.0.0.1:11434"), "--ollama-model", String(ai.ollamaModel || ""),
-      "--claude", ai.claude === true ? "on" : "off", "--claude-model", String(ai.claudeModel || ""), "--", text.slice(0, 300)]
+    var a = ai
+    planetProc.command = ["python3", sim.pluginPath("planet_ai.py"), "--engine", String(a.engine || "auto"),
+      "--ollama-url", String(a.ollamaUrl || "http://127.0.0.1:11434"), "--ollama-model", String(a.ollamaModel || ""),
+      "--claude", a.claude === true ? "on" : "off", "--claude-model", String(a.claudeModel || ""),
+      "--hub", a.hub === true ? "on" : "off", "--hub-agent", String(a.hubAgent || "auto"),
+      "--hub-workspace", String(a.hubWorkspace || ""), "--", text.slice(0, 300)]
     planetProc.running = true
   }
 
@@ -209,7 +378,8 @@ Item {
             { value: "scene", label: strings.t("studio.tab.scene") },
             { value: "world", label: strings.t("studio.tab.world") },
             { value: "crew", label: strings.t("studio.tab.crew") },
-            { value: "fleet", label: strings.t("studio.tab.fleet") }
+            { value: "fleet", label: strings.t("studio.tab.fleet") },
+            { value: "ai", label: strings.t("studio.tab.ai") }
           ]
           onChanged: function(v) { studio.tab = v; flick.contentY = 0 }
         }
@@ -495,21 +665,20 @@ Item {
                 bordered: true
                 onClicked: studio.describePlanet(describe.text)
               }
-              Dropdown {
-                width: Style.space(210)
-                showLabel: false
-                value: String((studio.cfg.ai && studio.cfg.ai.engine) || "auto")
-                options: [
-                  { value: "auto", label: strings.t("studio.ai.auto") },
-                  { value: "ollama", label: "Ollama" },
-                  { value: "claude", label: "Claude" },
-                  { value: "offline", label: strings.t("studio.ai.offline") }
-                ]
-                onChanged: function(v) {
-                  var ai = JSON.parse(JSON.stringify(studio.cfg.ai || {}))
-                  ai.engine = v
-                  if (v === "claude") ai.claude = true
-                  studio.save({ ai: ai })
+              // Who would make it now; the choice itself lives in the AI tab.
+              Text {
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: (studio.nowText ? strings.t("studio.madeWith").arg(studio.nowText) : "") + "  " + strings.t("studio.change")
+                color: studio.accent
+                font.family: Style.font.family; font.pixelSize: Style.font.caption; font.underline: changeMouse.containsMouse
+                MouseArea {
+                  id: changeMouse
+                  anchors.fill: parent
+                  anchors.margins: -Style.space(4)
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: { studio.tab = "ai"; flick.contentY = 0 }
                 }
               }
             }
@@ -521,17 +690,23 @@ Item {
               color: studio.accent
               font.family: Style.font.family; font.pixelSize: Style.font.body
             }
-            SwitchRow {
+
+            Header { text: strings.t("studio.section.memory") }
+            SwitchRow { st: studio; key: "memoryScene"; label: strings.t("studio.memoryScene"); hint: strings.t("studio.hint.memoryScene") }
+            SwitchRow { st: studio; key: "projectMoons"; label: strings.t("studio.projectMoons"); hint: strings.t("studio.hint.projectMoons") }
+            SliderRow {
               st: studio
-              label: strings.t("studio.ai.claude")
-              hint: strings.t("studio.ai.claudeHint")
-              checked: !!(studio.cfg.ai && studio.cfg.ai.claude)
-              onFlip: {
-                var ai = JSON.parse(JSON.stringify(studio.cfg.ai || {}))
-                ai.claude = !ai.claude
-                if (!ai.claude && ai.engine === "claude") ai.engine = "auto"
-                studio.save({ ai: ai })
-              }
+              label: strings.t("studio.maxMoons"); minimum: 1; maximum: 12; step: 1
+              value: Number(studio.cfg.maxMoons) || 8; valueText: String(Math.round(liveValue))
+              onCommit: function(v) { studio.save({ maxMoons: Math.round(v) }) }
+            }
+            TextRow {
+              st: studio
+              label: strings.t("studio.projectsRoot")
+              hint: strings.t("studio.hint.projectsRoot")
+              value: String(studio.cfg.projectsRoot || "")
+              placeholder: "~/Local/project"
+              onCommit: function(v) { if (v && v.length <= 200 && v.indexOf("\n") < 0) studio.save({ projectsRoot: v }) }
             }
           }
 
@@ -591,29 +766,385 @@ Item {
               font.family: Style.font.family; font.pixelSize: Style.font.caption
             }
             SwitchRow { st: studio; key: "fleet"; label: strings.t("studio.fleet") }
-            SwitchRow { st: studio; key: "hub"; label: strings.t("studio.hub"); enabledRow: !!studio.cfg.fleet }
+            SwitchRow {
+              visible: studio.hubPresent
+              st: studio; key: "hub"; label: strings.t("studio.hub"); hint: strings.t("studio.hint.hub")
+              enabledRow: !!studio.cfg.fleet
+            }
+
+            Header { text: strings.t("studio.section.hangars") }
+            SwitchRow {
+              st: studio; key: "fleetAll"; label: strings.t("studio.fleetAll"); hint: strings.t("studio.hint.fleetAll")
+              enabledRow: !!studio.cfg.fleet
+            }
+            SliderRow {
+              st: studio
+              label: strings.t("studio.maxHangars"); minimum: 4; maximum: 10; step: 1
+              value: Number(studio.cfg.maxHangars) || 7; valueText: String(Math.round(liveValue))
+              onCommit: function(v) { studio.save({ maxHangars: Math.round(v) }) }
+            }
+            Text {
+              width: parent.width; wrapMode: Text.WordWrap
+              textFormat: Text.PlainText
+              text: strings.t("studio.hint.maxHangars")
+              color: studio.fg; opacity: 0.55
+              font.family: Style.font.family; font.pixelSize: Style.font.caption
+            }
+            SwitchRow {
+              st: studio
+              label: strings.t("studio.shipWear"); hint: strings.t("studio.hint.shipWear")
+              checked: studio.cfg.shipWear !== false
+              onFlip: studio.save({ shipWear: studio.cfg.shipWear === false })
+            }
+            // The four wear levels of one ship, new to wrecked.
             Rectangle {
-              width: parent.width; height: Style.space(70)
+              width: parent.width; height: Style.space(64)
               radius: Style.cornerRadius
               color: Qt.rgba(1, 1, 1, 0.04)
+              opacity: studio.cfg.shipWear !== false ? 1 : 0.4
               Row {
                 anchors.centerIn: parent
-                spacing: Style.space(40)
+                spacing: Style.space(28)
                 Repeater {
-                  model: ["claude", "codex", "copilot", "local"]
-                  PixelSprite {
-                    required property string modelData
-                    sprite: studio.sprites.ships ? studio.sprites.ships[modelData] : null
-                    px: 3
+                  model: 4
+                  Column {
+                    required property int index
+                    spacing: Style.spacing.xxs
+                    PixelSprite {
+                      anchors.horizontalCenter: parent.horizontalCenter
+                      sprite: Sprites.ship(Fleet.shipKind("claude", studio.look.shipKinds),
+                        studio.look.ships.claude || Fleet.colorFor("claude"), index)
+                      px: 4
+                    }
+                    Text {
+                      anchors.horizontalCenter: parent.horizontalCenter
+                      textFormat: Text.PlainText
+                      text: strings.t("studio.wear." + index)
+                      color: studio.fg; opacity: 0.6
+                      font.family: Style.font.family; font.pixelSize: Style.font.caption
+                    }
                   }
                 }
               }
             }
+
             Header { text: strings.t("studio.section.ships") }
-            ColorRow { st: studio; part: "ships"; field: "claude"; label: "Claude"; clearable: true }
-            ColorRow { st: studio; part: "ships"; field: "codex"; label: "Codex"; clearable: true }
-            ColorRow { st: studio; part: "ships"; field: "copilot"; label: "Copilot"; clearable: true }
-            ColorRow { st: studio; part: "ships"; field: "local"; label: strings.t("studio.localModel"); clearable: true }
+            Text {
+              width: parent.width; wrapMode: Text.WordWrap
+              textFormat: Text.PlainText
+              text: strings.t("studio.hint.ships")
+              color: studio.fg; opacity: 0.55
+              font.family: Style.font.family; font.pixelSize: Style.font.caption
+            }
+            Repeater {
+              model: studio.activeAgents
+              AgentRow { st: studio; agent: modelData; required property string modelData }
+            }
+            Text {
+              visible: studio.otherAgents.length > 0
+              textFormat: Text.PlainText
+              text: (studio.showOtherAgents ? "▾ " : "▸ ") + strings.t("studio.agent.more").arg(studio.otherAgents.length)
+              color: studio.accent
+              font.family: Style.font.family; font.pixelSize: Style.font.body; font.underline: moreMouse.containsMouse
+              MouseArea {
+                id: moreMouse
+                anchors.fill: parent
+                anchors.margins: -Style.space(4)
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: studio.showOtherAgents = !studio.showOtherAgents
+              }
+            }
+            Repeater {
+              model: studio.showOtherAgents ? studio.otherAgents : []
+              AgentRow { st: studio; agent: modelData; required property string modelData }
+            }
+          }
+
+          // ------------------------------------------------ AI and agents
+          Column {
+            visible: studio.tab === "ai"
+            width: parent.width
+            spacing: Style.spacing.md
+
+            // What this computer has: found by agents_detect.py when the
+            // Studio opens, and again on demand.
+            Header { text: strings.t("studio.section.found") }
+            Text {
+              visible: !studio.detected
+              textFormat: Text.PlainText
+              text: strings.t("studio.found.searching")
+              color: studio.fg; opacity: 0.6
+              font.family: Style.font.family; font.pixelSize: Style.font.caption
+            }
+            Column {
+              visible: !!studio.detected
+              width: parent.width
+              spacing: Style.spacing.xs
+              Repeater {
+                model: studio.foundLines
+                Row {
+                  required property var modelData
+                  spacing: Style.spacing.sm
+                  Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Style.space(8); height: width; radius: width / 2
+                    color: modelData.ok ? "#5dff9d" : Qt.rgba(1, 1, 1, 0.25)
+                  }
+                  Text {
+                    textFormat: Text.PlainText
+                    text: modelData.text
+                    color: studio.fg; opacity: modelData.ok ? 0.9 : 0.55
+                    font.family: Style.font.family; font.pixelSize: Style.font.caption
+                  }
+                }
+              }
+            }
+            Row {
+              spacing: Style.spacing.md
+              Button {
+                text: strings.t("studio.found.setup")
+                bordered: true
+                enabled: !!studio.detected
+                opacity: enabled ? 1 : 0.4
+                onClicked: studio.proposal = AiSetup.recommend(studio.detected, studio.cfg)
+              }
+              Button {
+                text: studio.detecting ? strings.t("studio.found.searchingShort") : strings.t("studio.found.again")
+                bordered: true
+                onClicked: studio.detect()
+              }
+            }
+            // What "set up for me" would change, to confirm first.
+            Rectangle {
+              visible: !!studio.proposal
+              width: parent.width
+              height: proposalCol.implicitHeight + Style.spacing.lg * 2
+              radius: Style.cornerRadius
+              color: Qt.rgba(studio.accent.r, studio.accent.g, studio.accent.b, 0.1)
+              border.width: 1; border.color: studio.accent
+              Column {
+                id: proposalCol
+                x: Style.spacing.lg; y: Style.spacing.lg
+                width: parent.width - Style.spacing.lg * 2
+                spacing: Style.spacing.sm
+                Text {
+                  textFormat: Text.PlainText
+                  text: strings.t("studio.setup.title")
+                  color: studio.fg
+                  font.family: Style.font.family; font.pixelSize: Style.font.body; font.bold: true
+                }
+                Repeater {
+                  model: studio.proposal ? studio.proposal.notes : []
+                  Text {
+                    required property string modelData
+                    width: proposalCol.width; wrapMode: Text.WordWrap
+                    textFormat: Text.PlainText
+                    text: "• " + strings.t("studio.setup." + modelData)
+                    color: studio.fg
+                    font.family: Style.font.family; font.pixelSize: Style.font.caption
+                  }
+                }
+                Row {
+                  spacing: Style.spacing.md
+                  Button {
+                    text: strings.t("studio.setup.apply")
+                    bordered: true
+                    onClicked: { studio.save(studio.proposal.patch); studio.proposal = null }
+                  }
+                  Button {
+                    text: strings.t("studio.setup.cancel")
+                    bordered: true
+                    onClicked: studio.proposal = null
+                  }
+                }
+              }
+            }
+
+            Header { text: strings.t("studio.section.who") }
+            Flow {
+              width: parent.width
+              spacing: Style.spacing.md
+              Repeater {
+                model: AiSetup.ENGINES
+                EngineCard {
+                  required property string modelData
+                  st: studio
+                  width: (card.innerW - Style.spacing.md) / 2
+                  selected: String(studio.ai.engine || "auto") === modelData
+                  title: strings.t("studio.engine." + modelData)
+                  body: strings.t("studio.engine." + modelData + ".body")
+                  status: {
+                    if (!studio.detected) return ""
+                    var why = AiSetup.available(modelData, studio.ai, studio.detected)
+                    return why ? strings.t("studio.why." + why) : strings.t("studio.engine.ready")
+                  }
+                  ok: !!studio.detected && AiSetup.available(modelData, studio.ai, studio.detected) === ""
+                  onPicked: studio.pickEngine(modelData)
+                }
+              }
+            }
+            // The engine a planet would really be made with right now.
+            Rectangle {
+              visible: !!studio.detected
+              width: parent.width
+              height: nowCol.implicitHeight + Style.spacing.md * 2
+              radius: Style.cornerRadius
+              color: Qt.rgba(1, 1, 1, 0.05)
+              Column {
+                id: nowCol
+                x: Style.spacing.md; y: Style.spacing.md
+                width: parent.width - Style.spacing.md * 2
+                spacing: Style.spacing.xxs
+                Text {
+                  width: parent.width; wrapMode: Text.WordWrap
+                  textFormat: Text.PlainText
+                  text: strings.t("studio.now").arg(studio.nowText)
+                  color: studio.accent
+                  font.family: Style.font.family; font.pixelSize: Style.font.body; font.bold: true
+                }
+                Repeater {
+                  model: studio.nowEngine ? studio.nowEngine.skipped : []
+                  Text {
+                    required property var modelData
+                    width: nowCol.width; wrapMode: Text.WordWrap
+                    textFormat: Text.PlainText
+                    text: strings.t("studio.engine." + modelData.engine) + ": " + strings.t("studio.why." + modelData.why)
+                    color: studio.fg; opacity: 0.6
+                    font.family: Style.font.family; font.pixelSize: Style.font.caption
+                  }
+                }
+              }
+            }
+
+            // Everything else, folded away.
+            Text {
+              textFormat: Text.PlainText
+              text: (studio.advanced ? "▾ " : "▸ ") + strings.t("studio.advanced")
+              color: studio.accent
+              font.family: Style.font.family; font.pixelSize: Style.font.body; font.underline: advMouse.containsMouse
+              MouseArea {
+                id: advMouse
+                anchors.fill: parent
+                anchors.margins: -Style.space(4)
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: studio.advanced = !studio.advanced
+              }
+            }
+            Column {
+              visible: studio.advanced
+              width: parent.width
+              spacing: Style.spacing.md
+
+              Header { text: strings.t("studio.section.hubAi") }
+              Text {
+                visible: !studio.hubPresent
+                width: parent.width; wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+                text: strings.t("studio.hubAi.missing")
+                color: studio.fg; opacity: 0.6
+                font.family: Style.font.family; font.pixelSize: Style.font.caption
+              }
+              Column {
+                visible: studio.hubPresent
+                width: parent.width
+                spacing: Style.spacing.md
+                SwitchRow {
+                  st: studio
+                  label: strings.t("studio.hubAi.use"); hint: strings.t("studio.hubAi.useHint")
+                  checked: studio.ai.hub === true
+                  onFlip: {
+                    var on = studio.ai.hub !== true
+                    studio.saveAi({ hub: on, engine: !on && studio.ai.engine === "hub" ? "auto" : studio.ai.engine })
+                  }
+                }
+                ChoiceRow {
+                  st: studio
+                  label: strings.t("studio.hubAi.agent")
+                  hint: strings.t("studio.hubAi.agentHint")
+                  value: String(studio.ai.hubAgent || "auto")
+                  options: studio.hubAgentOptions
+                  onPicked: function(v) { studio.saveAi({ hubAgent: v }) }
+                }
+                Text {
+                  textFormat: Text.PlainText
+                  text: strings.t("studio.hubAi.workspace")
+                  color: studio.fg
+                  font.family: Style.font.family; font.pixelSize: Style.font.body
+                }
+                Dropdown {
+                  width: Style.space(300)
+                  showLabel: false
+                  value: String(studio.ai.hubWorkspace || "")
+                  options: [{ value: "", label: strings.t("studio.hubAi.anyWorkspace") }].concat(studio.hubWorkspaces.map(function(w) {
+                    return { value: w, label: w }
+                  }))
+                  onChanged: function(v) { studio.saveAi({ hubWorkspace: v }) }
+                }
+                Text {
+                  width: parent.width; wrapMode: Text.WordWrap
+                  textFormat: Text.PlainText
+                  text: strings.t("studio.hubAi.workspaceHint")
+                  color: studio.fg; opacity: 0.55
+                  font.family: Style.font.family; font.pixelSize: Style.font.caption
+                }
+              }
+
+              Header { text: strings.t("studio.section.ollama") }
+              Text {
+                textFormat: Text.PlainText
+                text: strings.t("studio.ai.ollamaModel")
+                color: studio.fg
+                font.family: Style.font.family; font.pixelSize: Style.font.body
+              }
+              Dropdown {
+                visible: studio.ollamaModels.length > 0
+                width: Style.space(300)
+                showLabel: false
+                value: String(studio.ai.ollamaModel || "")
+                options: [{ value: "", label: strings.t("studio.ai.ollamaFirst") }].concat(studio.ollamaModels.map(function(m) {
+                  return { value: m, label: m }
+                }))
+                onChanged: function(v) { studio.saveAi({ ollamaModel: v }) }
+              }
+              Text {
+                visible: studio.ollamaModels.length === 0
+                width: parent.width; wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+                text: strings.t("studio.ai.ollamaNone")
+                color: studio.fg; opacity: 0.55
+                font.family: Style.font.family; font.pixelSize: Style.font.caption
+              }
+              TextRow {
+                st: studio
+                label: strings.t("studio.ai.ollamaUrl")
+                value: String(studio.ai.ollamaUrl || "")
+                placeholder: "http://127.0.0.1:11434"
+                onCommit: function(v) {
+                  if (/^https?:\/\/[\w.\-:\[\]]+$/.test(v)) { studio.saveAi({ ollamaUrl: v }); studio.detect() }
+                }
+              }
+
+              Header { text: strings.t("studio.section.claudeApi") }
+              SwitchRow {
+                st: studio
+                label: strings.t("studio.ai.claude")
+                hint: strings.t("studio.ai.claudeHint")
+                checked: studio.ai.claude === true
+                onFlip: {
+                  var on = studio.ai.claude !== true
+                  studio.saveAi({ claude: on, engine: !on && studio.ai.engine === "claude" ? "auto" : studio.ai.engine })
+                }
+              }
+              TextRow {
+                st: studio
+                label: strings.t("studio.ai.claudeModel")
+                value: String(studio.ai.claudeModel || "")
+                placeholder: "claude-opus-5-5"
+                onCommit: function(v) { if (/^[a-zA-Z0-9._:-]{0,80}$/.test(v)) studio.saveAi({ claudeModel: v }) }
+              }
+            }
           }
         }
       }
@@ -876,6 +1407,234 @@ Item {
       }
     }
 
+  }
+
+  // One agent in the Fleet tab: its ship, name and state, a "Visible"
+  // switch, and (opened by a click anywhere on the row) its ship's shape and colour.
+  component AgentRow: Column {
+    id: arow
+    required property var st
+    property string agent: ""
+    readonly property bool shown: st.hidden.indexOf(agent) < 0
+    readonly property bool open: st.shipAgent === agent
+    readonly property string color: st.look.ships[agent] || Fleet.colorFor(agent)
+    width: parent ? parent.width : 0
+    spacing: Style.spacing.sm
+
+    Rectangle {
+      width: parent.width
+      height: Math.max(Style.space(44), info.implicitHeight + Style.spacing.sm * 2)
+      radius: Style.cornerRadius
+      color: rowMouse.containsMouse || arow.open ? Qt.rgba(1, 1, 1, 0.06) : "transparent"
+      MouseArea {
+        id: rowMouse
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: arow.st.shipAgent = arow.open ? "" : arow.agent
+      }
+      Text {
+        id: chevron
+        anchors { left: parent.left; leftMargin: Style.spacing.sm; verticalCenter: parent.verticalCenter }
+        textFormat: Text.PlainText
+        text: arow.open ? "▾" : "▸"
+        color: Commons.Color.menu.text; opacity: 0.6
+        font.family: Style.font.family; font.pixelSize: Style.font.body
+      }
+      PixelSprite {
+        id: preview
+        anchors { left: chevron.right; leftMargin: Style.spacing.md; verticalCenter: parent.verticalCenter }
+        sprite: Sprites.ship(Fleet.shipKind(arow.agent, arow.st.look.shipKinds), arow.color, 0)
+        px: 2
+        opacity: arow.shown ? 1 : 0.4
+      }
+      Column {
+        id: info
+        anchors { left: preview.right; leftMargin: Style.spacing.md; right: visibleBox.left; rightMargin: Style.spacing.md
+                  verticalCenter: parent.verticalCenter }
+        opacity: arow.shown ? 1 : 0.5
+        Text {
+          width: parent.width; elide: Text.ElideRight
+          textFormat: Text.PlainText
+          text: arow.st.agentName(arow.agent)
+          color: Commons.Color.menu.text
+          font.family: Style.font.family; font.pixelSize: Style.font.body
+        }
+        Text {
+          visible: text !== ""
+          width: parent.width; elide: Text.ElideRight
+          textFormat: Text.PlainText
+          text: arow.st.agentCaption(arow.agent)
+          color: Commons.Color.menu.text; opacity: 0.55
+          font.family: Style.font.family; font.pixelSize: Style.font.caption
+        }
+      }
+      Row {
+        id: visibleBox
+        anchors { right: parent.right; rightMargin: Style.spacing.sm; verticalCenter: parent.verticalCenter }
+        spacing: Style.spacing.sm
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: arow.st.tr("studio.agent.visible")
+          color: Commons.Color.menu.text; opacity: 0.6
+          font.family: Style.font.family; font.pixelSize: Style.font.caption
+        }
+        SwitchRow {
+          anchors.verticalCenter: parent.verticalCenter
+          width: Style.space(44)
+          st: arow.st
+          checked: arow.shown
+          onFlip: arow.st.toggleHidden(arow.agent)
+        }
+      }
+    }
+    Column {
+      visible: arow.open
+      width: parent.width
+      leftPadding: Style.space(28)
+      spacing: Style.spacing.sm
+      Text {
+        textFormat: Text.PlainText
+        text: arow.st.tr("studio.agent.shape")
+        color: Commons.Color.menu.text
+        font.family: Style.font.family; font.pixelSize: Style.font.body
+      }
+      Flow {
+        width: parent.width - Style.space(28)
+        spacing: Style.spacing.sm
+        Repeater {
+          model: [""].concat(Looks.SHIP_KINDS)
+          Rectangle {
+            required property string modelData
+            readonly property bool picked: (arow.st.look.shipKinds[arow.agent] || "") === modelData
+            width: kindCol.implicitWidth + Style.spacing.md * 2; height: kindCol.implicitHeight + Style.spacing.sm * 2
+            radius: Style.cornerRadius
+            color: picked ? Qt.rgba(arow.st.accent.r, arow.st.accent.g, arow.st.accent.b, 0.16) : Qt.rgba(1, 1, 1, 0.04)
+            border.width: picked ? 2 : 1
+            border.color: picked ? arow.st.accent : Qt.rgba(1, 1, 1, 0.12)
+            Column {
+              id: kindCol
+              anchors.centerIn: parent
+              spacing: Style.spacing.xxs
+              PixelSprite {
+                anchors.horizontalCenter: parent.horizontalCenter
+                sprite: Sprites.ship(modelData || Fleet.shipKind(arow.agent, {}), arow.color, 0)
+                px: 2
+              }
+              Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                textFormat: Text.PlainText
+                text: arow.st.tr("studio.kind." + (modelData || "auto"))
+                color: Commons.Color.menu.text
+                font.family: Style.font.family; font.pixelSize: Style.font.caption
+              }
+            }
+            MouseArea {
+              anchors.fill: parent
+              cursorShape: Qt.PointingHandCursor
+              onClicked: { var m = ({}); m[arow.agent] = parent.modelData; arow.st.saveLook("shipKinds", m) }
+            }
+          }
+        }
+      }
+      ColorRow {
+        width: parent.width - Style.space(28)
+        st: arow.st; part: "ships"; field: arow.agent; label: arow.st.tr("studio.agent.color"); clearable: true
+      }
+    }
+  }
+
+  // A card to choose an engine: its name, what it does, and whether it can
+  // run on this computer.
+  component EngineCard: Rectangle {
+    id: ecard
+    required property var st
+    property bool selected: false
+    property bool ok: false
+    property string title: ""
+    property string body: ""
+    property string status: ""
+    signal picked()
+    height: ecol.implicitHeight + Style.spacing.md * 2
+    radius: Style.cornerRadius
+    color: selected ? Qt.rgba(st.accent.r, st.accent.g, st.accent.b, 0.16)
+      : (emouse.containsMouse ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.03))
+    border.width: selected ? 2 : 1
+    border.color: selected ? st.accent : Qt.rgba(1, 1, 1, 0.12)
+    Column {
+      id: ecol
+      x: Style.spacing.md; y: Style.spacing.md
+      width: parent.width - Style.spacing.md * 2
+      spacing: Style.spacing.xxs
+      Text {
+        width: parent.width; wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: ecard.title
+        color: ecard.selected ? ecard.st.accent : Commons.Color.menu.text
+        font.family: Style.font.family; font.pixelSize: Style.font.body; font.bold: true
+      }
+      Text {
+        width: parent.width; wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: ecard.body
+        color: Commons.Color.menu.text; opacity: 0.6
+        font.family: Style.font.family; font.pixelSize: Style.font.caption
+      }
+      Text {
+        visible: ecard.status !== ""
+        width: parent.width; wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: (ecard.ok ? "● " : "○ ") + ecard.status
+        color: ecard.ok ? "#5dff9d" : Commons.Color.menu.text
+        opacity: ecard.ok ? 0.9 : 0.5
+        font.family: Style.font.family; font.pixelSize: Style.font.caption
+      }
+    }
+    MouseArea {
+      id: emouse
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: ecard.picked()
+    }
+  }
+
+  // A labelled one-line text field that saves on Enter or when it loses focus.
+  component TextRow: Column {
+    id: trow
+    required property var st
+    property string label: ""
+    property string hint: ""
+    property string value: ""
+    property string placeholder: ""
+    signal commit(string v)
+    width: parent ? parent.width : 0
+    spacing: Style.spacing.sm
+    Text {
+      textFormat: Text.PlainText
+      text: trow.label
+      color: Commons.Color.menu.text
+      font.family: Style.font.family; font.pixelSize: Style.font.body
+    }
+    Text {
+      visible: trow.hint !== ""
+      width: parent.width; wrapMode: Text.WordWrap
+      textFormat: Text.PlainText
+      text: trow.hint
+      color: Commons.Color.menu.text; opacity: 0.55
+      font.family: Style.font.family; font.pixelSize: Style.font.caption
+    }
+    TextField {
+      id: field
+      width: parent.width
+      text: trow.value
+      placeholderText: trow.placeholder
+      maximumLength: 200
+      function send() { var v = text.trim(); if (v !== trow.value) trow.commit(v) }
+      onAccepted: send()
+      onActiveFocusChanged: if (!activeFocus) send()
+    }
   }
 
   // A labelled slider that saves when let go; the number follows the knob.

@@ -608,7 +608,19 @@ def read_omarchy(path):
     return value if isinstance(value, dict) and value.get('schemaVersion') == 1 else None
 
 
-def extra_agents(cache, now, directory=None):
+def cli_agents():
+    """[(id, name)] of the catalogue agents whose CLI is on PATH (never run)."""
+    try:
+        spec = importlib.util.spec_from_file_location('cosmos_agents_detect', Path(__file__).with_name('agents_detect.py'))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        names = {agent: name for agent, name, _ in module.CATALOG}
+        return [(agent, names[agent]) for agent in module.installed_clis()]
+    except Exception:  # noqa: BLE001 - without the catalogue, no CLI-only ships
+        return []
+
+
+def extra_agents(cache, now, directory=None, everyone=False):
     """(roster, agents, events) for the agents omarchy.agents knows beyond the core four.
 
     The roster lists the active ones only: signed in, or used today (id,
@@ -643,13 +655,20 @@ def extra_agents(cache, now, directory=None):
             if prompts > before.get('prompts', 0):
                 events.append({'agent': agent, 'at': round(now, 3), 'tokens': max(0, tokens - before.get('tokens', 0))})
         seen[agent] = {'day': today, 'prompts': prompts, 'tokens': tokens, 'at': last}
-        if value.get('ready') is not True and not prompts and not tokens:
+        if not everyone and value.get('ready') is not True and not prompts and not tokens:
             continue
         roster.append({'id': agent, 'name': name, 'ready': value.get('ready') is True})
         agents[agent] = {'tokens_today': tokens, 'prompts_today': prompts,
                          'last_activity': last if last and local_day(last) == today else None, 'busy': False}
     for agent in [a for a in seen if not (root / (a + '.json')).exists()]:
         del seen[agent]
+    if everyone:
+        # Agents whose CLI is installed but omarchy.agents does not track
+        # (agents_detect.py's catalogue): a ship with no numbers.
+        for agent, name in cli_agents():
+            if agent not in AGENTS and agent not in agents:
+                roster.append({'id': agent, 'name': name, 'ready': False})
+                agents[agent] = {'tokens_today': 0, 'prompts_today': 0, 'last_activity': None, 'busy': False}
     roster.sort(key=lambda r: (not r['ready'], r['id']))
     return roster[:MAX_ROSTER], {r['id']: agents[r['id']] for r in roster[:MAX_ROSTER]}, events
 
@@ -675,7 +694,7 @@ def apply_quotas(agents, now, directory=None):
 
 
 def snapshot(now=None, hub_client=None, use_hub=True, ollama_unit=None, journal_reader=journal_lines,
-             usage_module=None, quota_dir=None):
+             usage_module=None, quota_dir=None, all_agents=False):
     now = now or time.time()
     usage = usage_module or load_usage()
     if usage:
@@ -691,7 +710,7 @@ def snapshot(now=None, hub_client=None, use_hub=True, ollama_unit=None, journal_
             hub = (hub_tasks(cache, now, hub_client, local_counted=True) if use_hub
                    else {'online': False, 'status': 'disabled', 'tasks': [], 'workspaces': []})
             agents, events = result
-            roster, extras, extra_events = extra_agents(cache, now, quota_dir)
+            roster, extras, extra_events = extra_agents(cache, now, quota_dir, all_agents)
             save_cache(cache, now)
             agents.update(extras)
             apply_quotas(agents, now, quota_dir)
@@ -721,7 +740,7 @@ def snapshot(now=None, hub_client=None, use_hub=True, ollama_unit=None, journal_
         used = limit_used(cache['limits'].get(name), now)
         if used is not None:
             agents[name]['limit_used'] = used
-    roster, extras, extra_events = extra_agents(cache, now, quota_dir)
+    roster, extras, extra_events = extra_agents(cache, now, quota_dir, all_agents)
     agents.update(extras)
     apply_quotas(agents, now, quota_dir)
     events = [e for e in cache['events'] if now - e['at'] <= EVENT_WINDOW][-MAX_EVENTS:] + extra_events
@@ -732,6 +751,7 @@ def snapshot(now=None, hub_client=None, use_hub=True, ollama_unit=None, journal_
 def main():
     args = sys.argv[1:]
     use_hub = '--no-hub' not in args
+    all_agents = '--all-agents' in args
     unit = None
     if '--ollama' in args:
         index = args.index('--ollama')
@@ -739,7 +759,7 @@ def main():
         if not UNIT.fullmatch(unit):
             unit = None
     try:
-        print(json.dumps(snapshot(use_hub=use_hub, ollama_unit=unit)))
+        print(json.dumps(snapshot(use_hub=use_hub, ollama_unit=unit, all_agents=all_agents)))
     except Exception as error:  # Never break the scene; report a stable shape.
         print(json.dumps({'time': time.time(), 'agents': {}, 'hub': {'online': False, 'status': 'error', 'tasks': []},
                           'events': [], 'error': type(error).__name__}))

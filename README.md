@@ -107,7 +107,18 @@ scene, and every change shows as you make it:
   description**.
 - **Characters**: colours for the astronaut's suit, visor and accent, the cat, the dog and the shuttle. Episodes use
   them too.
-- **Fleet**: the optional agent fleet and its ship colours.
+- **Home, station & planet** also holds **memory and projects**: the memory scene, project moons and how many, and the
+  projects folder.
+- **Fleet**: the optional agent fleet; also inactive agents or not, how many hangars of their own before the others
+  share one, **ships that wear out** (the more of its plan an agent spends, the more beaten its ship; a full tank shines
+  like new), and per agent (the core four and every omarchy.agents one): its ship's shape, its colour, and whether it
+  shows at all.
+- **AI**: what this computer has (coding agents from omarchy.agents and their CLIs on `PATH`, never run; the Workbench
+  Hub; Ollama and its models; whether a Claude API key is set, never read out), found by `agents_detect.py` each time
+  the Studio opens, and **Set up for me**, which shows what it would change before applying it. Then who makes your
+  planets (automatic, your agents through the Hub, a local model, Claude with a key, or no AI), each marked available or
+  why not, and the engine it would really use right now. Advanced options: the Hub's agent and workspace, Ollama's
+  model and address, Claude's API key switch and model.
 
 ### Planets from a description
 
@@ -118,11 +129,12 @@ first:
 
 | Engine | What it needs | Privacy |
 | --- | --- | --- |
+| Workbench Hub | turned on in the Studio (AI tab), a running Hub and the Coordination plugin (`local.coordination`); it uses your agents' own subscriptions | the description goes to the agent the Hub runs, as a read-only task in its history |
 | Claude | turned on in the Studio, `pip install anthropic`, and a key in `ANTHROPIC_API_KEY`, `~/.config/cosmos/anthropic-key` or an `ant auth login` profile | the description is sent to Anthropic |
 | Ollama | a local [Ollama](https://ollama.com) with any model (`ai.ollamaUrl`, `ai.ollamaModel`) | stays on your computer |
 | Built-in reader | nothing: it understands colours, styles and rings in English and Spanish | stays on your computer |
 
-"Best available" tries them in that order; Claude is off until you turn it on.
+"Best available" tries them in that order; the Hub and Claude are off until you turn them on.
 
 ## Commands
 
@@ -138,7 +150,7 @@ omarchy-shell lnavarrocarter.cosmos preview             # screensaver preview (s
 omarchy-shell lnavarrocarter.cosmos showcase 60         # scene over your windows, no clock, for recording
 omarchy-shell lnavarrocarter.cosmos status              # version, zones, readings, options
 omarchy-shell lnavarrocarter.cosmos studio              # open or close Cosmos Studio
-omarchy-shell lnavarrocarter.cosmos studioTab world     # open it at a tab: scene, world, crew, fleet
+omarchy-shell lnavarrocarter.cosmos studioTab world     # open it at a tab: scene, world, crew, fleet, ai
 omarchy-shell lnavarrocarter.cosmos planet "<words>"    # create a planet from a description
 ```
 

@@ -442,6 +442,20 @@ def snapshot(now=None, ollama_unit=None, use_hub=True, hub_client=None):
         self.assertIn({'id': 'cursor', 'name': 'Cursor', 'ready': False}, snap['roster'])
         self.assertEqual(snap['agents']['cursor']['last_activity'], self.now + 90)
 
+    def test_all_agents_adds_installed_clis(self):
+        self.quota('agy', name='Gemini', ready=False, limits=[], todayPrompts=0, todayTotalTokens=0)
+        with mock.patch.object(fleet_probe, 'cli_agents', return_value=[('claude', 'Claude Code'), ('aider', 'Aider'),
+                                                                         ('agy', 'Gemini')]):
+            snap = fleet_probe.snapshot(now=self.now, use_hub=False)
+            self.assertEqual(snap['roster'], [])  # only active ones by default
+            snap = fleet_probe.snapshot(now=self.now + 10, use_hub=False, all_agents=True)
+        self.assertEqual(snap['roster'], [{'id': 'agy', 'name': 'Gemini', 'ready': False},
+                                          {'id': 'aider', 'name': 'Aider', 'ready': False}])
+        self.assertEqual(snap['agents']['aider']['tokens_today'], 0)
+
+    def test_agents_detect_catalogue_loads(self):
+        self.assertTrue(all(isinstance(a, str) and isinstance(n, str) for a, n in fleet_probe.cli_agents()))
+
     def test_roster_with_coordination_usage(self):
         self.quota('kimi', name='Kimi', ready=True, limits=[])
         with self.install_usage(self.STUB_USAGE):

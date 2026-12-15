@@ -62,3 +62,14 @@ test("palettes recolour the right letters", () => {
   assert.strictEqual(p.astronaut.W, L.DEFAULT.astronaut.suit)
   assert.ok(/^#[0-9a-f]{6}$/.test(p.astronaut.G))
 })
+
+test("ships: colours and shapes for any agent id, checked", () => {
+  const n = L.normalize({ ships: { grok: "#ABCDEF", "../x": "#123456", kimi: "red" },
+    shipKinds: { claude: "saucer", grok: "wing", codex: "submarine", "Bad Id": "pod" } })
+  assert.strictEqual(n.ships.grok, "#abcdef")
+  assert.ok(!("../x" in n.ships) && !("kimi" in n.ships))
+  assert.strictEqual(n.ships.claude, "")
+  assert.deepStrictEqual(n.shipKinds, { claude: "saucer", grok: "wing" })
+  assert.deepStrictEqual(L.normalize({}).shipKinds, {})
+  for (const k of L.SHIP_KINDS) assert.ok(S.ship(k, "#ff0000").w > 0)
+})

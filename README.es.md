@@ -110,7 +110,18 @@ sobre la escena en vivo, y cada cambio se ve en el momento:
   o no, o **uno creado desde tu propia descripción**.
 - **Personajes**: colores del traje, visor y detalle del astronauta, del gato, del perro y del transbordador. Los
   episodios también los usan.
-- **Flota**: la flota de agentes opcional y los colores de sus naves.
+- **Casa, estación y planeta** incluye también **memoria y proyectos**: la escena de memoria, las lunas de proyectos y
+  cuántas, y la carpeta de proyectos.
+- **Flota**: la flota de agentes opcional; si muestra también los agentes inactivos, cuántos hangares propios antes de
+  que los demás compartan uno, **naves que se desgastan** (cuanto más plan gasta un agente, más maltratada su nave; con
+  el tanque lleno brilla como nueva) y, por agente (los cuatro de siempre y cada uno de omarchy.agents), la forma de su
+  nave, su color y si aparece.
+- **IA**: lo que hay en este equipo (agentes de programación de omarchy.agents y sus CLI en el `PATH`, sin ejecutarlos;
+  el Workbench Hub; Ollama y sus modelos; si hay clave de API de Claude, sin leerla), que `agents_detect.py` busca cada
+  vez que se abre el Studio, y **Configurar automáticamente**, que muestra lo que cambiaría antes de aplicarlo. Después,
+  quién crea tus planetas (automático, tus agentes vía Hub, un modelo local, Claude con clave o sin IA), cada uno marcado
+  como disponible o con el motivo, y el motor que de verdad se usaría ahora. Opciones avanzadas: agente y workspace del
+  Hub, modelo y dirección de Ollama, y Claude con clave y su modelo.
 
 ### Planetas desde una descripción
 
@@ -121,11 +132,12 @@ Motores, del mejor al más simple:
 
 | Motor | Qué necesita | Privacidad |
 | --- | --- | --- |
+| Workbench Hub | activarlo en el Studio (pestaña IA), el Hub funcionando y el plugin Coordination (`local.coordination`); usa las suscripciones de tus agentes | la descripción va al agente que ejecuta el Hub, como tarea de solo lectura en su historial |
 | Claude | activarlo en el Studio, `pip install anthropic` y una clave en `ANTHROPIC_API_KEY`, `~/.config/cosmos/anthropic-key` o un perfil de `ant auth login` | la descripción se envía a Anthropic |
 | Ollama | un [Ollama](https://ollama.com) local con cualquier modelo (`ai.ollamaUrl`, `ai.ollamaModel`) | queda en tu computador |
 | Intérprete incluido | nada: entiende colores, estilos y anillos en español e inglés | queda en tu computador |
 
-"El mejor disponible" los prueba en ese orden; Claude queda apagado hasta que lo actives.
+"El mejor disponible" los prueba en ese orden; el Hub y Claude quedan apagados hasta que los actives.
 
 ## Comandos
 
@@ -141,7 +153,7 @@ omarchy-shell lnavarrocarter.cosmos preview             # vista del salvapantall
 omarchy-shell lnavarrocarter.cosmos showcase 60         # la escena sobre tus ventanas, sin reloj, para grabar
 omarchy-shell lnavarrocarter.cosmos status              # versión, zonas, lecturas y opciones
 omarchy-shell lnavarrocarter.cosmos studio              # abre o cierra Cosmos Studio
-omarchy-shell lnavarrocarter.cosmos studioTab world     # lo abre en una pestaña: scene, world, crew, fleet
+omarchy-shell lnavarrocarter.cosmos studioTab world     # lo abre en una pestaña: scene, world, crew, fleet, ai
 omarchy-shell lnavarrocarter.cosmos planet "<palabras>" # crea un planeta desde una descripción
 ```
 

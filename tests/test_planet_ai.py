@@ -146,3 +146,92 @@ class ClaudeTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+PLANET = {'name': 'Hubworld', 'style': 'ocean', 'colors': ['#102030', '#204060', '#3a8a4a', '#e9cf93', '#eef0f7'],
+          'rings': False, 'ringColors': ['#a3a9c2', '#6b7290'], 'spot': '#e2524a', 'rim': '#58c8ff'}
+
+
+class FakeHub:
+    def __init__(self, states, agents=('codex', 'claude'), workspaces=('notas', 'omarchy-cosmos'), online=True):
+        self.states = list(states)
+        self.agents = list(agents)
+        self.workspaces = list(workspaces)
+        self.online = online
+        self.calls = []
+
+    def snapshot(self):
+        return {'status': 'ready', 'online': self.online, 'agents': self.agents, 'workspaces': self.workspaces, 'tasks': []}
+
+    def call(self, path, body=None):
+        self.calls.append((path, body))
+        if path == '/tasks':
+            return {'id': 'a' * 32, 'status': 'queued'}
+        if path.endswith('/cancel'):
+            return {}
+        return self.states.pop(0) if len(self.states) > 1 else self.states[0]
+
+
+class HubTest(unittest.TestCase):
+    def run_hub(self, client, **kw):
+        return pa.hub('a green ocean world', client=client, sleep=lambda s: None, **kw)
+
+    def test_task_shape_and_answer_with_words_around(self):
+        done = {'status': 'completed', 'result': {'summary': 'Here it is:\n' + json.dumps(PLANET) + '\nEnjoy',
+                                                  'metrics': {'engine': 'codex'}}}
+        client = FakeHub([{'status': 'queued'}, {'status': 'running'}, done])
+        planet, label = self.run_hub(client)
+        self.assertEqual(planet['name'], 'Hubworld')
+        self.assertEqual(label, 'hub · codex')
+        path, body = client.calls[0]
+        self.assertEqual(path, '/tasks')
+        self.assertEqual(body['execution'], 'auto')
+        self.assertTrue(body['allow_external'])
+        self.assertEqual(body['workspace'], 'omarchy-cosmos')  # preferred over the first one
+        self.assertTrue(body['request_key'].startswith('cosmos-planet-'))
+        self.assertIn('do not read, run or change', body['prompt'])
+        self.assertIn('a green ocean world', body['prompt'])
+
+    def test_named_agent_and_workspace(self):
+        done = {'status': 'completed', 'result': {'summary': json.dumps(PLANET)}}
+        client = FakeHub([done])
+        _, label = self.run_hub(client, agent='claude', workspace='notas')
+        self.assertEqual(client.calls[0][1]['execution'], 'claude')
+        self.assertEqual(client.calls[0][1]['workspace'], 'notas')
+        self.assertEqual(label, 'hub · claude')
+        with self.assertRaises(RuntimeError):
+            self.run_hub(FakeHub([done]), agent='copilot')  # not on this Hub
+        with self.assertRaises(RuntimeError):
+            self.run_hub(FakeHub([done]), workspace='nope')
+        local = FakeHub([done])
+        self.run_hub(local, agent='local')
+        self.assertFalse(local.calls[0][1]['allow_external'])
+
+    def test_offline_failed_and_slow_tasks(self):
+        with self.assertRaises(RuntimeError):
+            self.run_hub(FakeHub([{}], online=False))
+        with self.assertRaises(RuntimeError):
+            self.run_hub(FakeHub([{'status': 'failed'}]))
+        slow = FakeHub([{'status': 'running'}])
+        ticks = iter(range(0, 10000, 100))
+        with self.assertRaises(RuntimeError):
+            pa.hub('x', client=slow, sleep=lambda s: None, clock=lambda: next(ticks), timeout=250)
+        self.assertTrue(slow.calls[-1][0].endswith('/cancel'))
+        asks = FakeHub([{'status': 'needs_input'}])
+        with self.assertRaises(RuntimeError):
+            self.run_hub(asks)
+        self.assertTrue(asks.calls[-1][0].endswith('/cancel'))
+
+    def test_create_uses_hub_only_when_on_or_chosen(self):
+        calls = []
+        def fake(text, agent, workspace):
+            calls.append((agent, workspace))
+            return PLANET, 'hub · claude'
+        out = pa.create('ocean', hub_fn=fake, ollama_fn=lambda *a: {})
+        self.assertEqual(calls, [])
+        self.assertEqual(out['engine'], 'offline')
+        out = pa.create('ocean', hub_on=True, hub_agent='claude', hub_workspace='w', hub_fn=fake)
+        self.assertEqual(out['engine'], 'hub · claude')
+        self.assertEqual(calls, [('claude', 'w')])
+        out = pa.create('ocean', engine='hub', hub_fn=fake)
+        self.assertEqual(out['engine'], 'hub · claude')

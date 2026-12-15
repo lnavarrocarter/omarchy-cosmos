@@ -9,6 +9,13 @@ draws pixels; it only picks those parameters, and every value is checked
 here and again in looks.js.
 
 Engines, tried in this order by "auto":
+- hub: only with --hub on. A read-only task on the Workbench Hub, through
+  the Coordination plugin's hub_client.py (local.coordination): the Hub
+  picks the agent (--hub-agent auto, by its own rules and quotas) or runs
+  the one named (claude, codex, copilot, local), on your own subscriptions.
+  The task runs in a Hub workspace (--hub-workspace, else one named cosmos
+  or omarchy-cosmos, else the first) but is told to touch no file. The
+  description goes to that agent; the task shows in the Hub's history.
 - claude: only with --claude on. Uses the official `anthropic` package
   (pip install anthropic) and a key from ANTHROPIC_API_KEY,
   ~/.config/cosmos/anthropic-key or an `ant auth login` profile. The
@@ -18,17 +25,24 @@ Engines, tried in this order by "auto":
 """
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import re
 import sys
+import time
 import urllib.error
+import uuid
 import urllib.request
 from pathlib import Path
 
 STYLES = ['bands', 'storm', 'ice', 'lava', 'ocean', 'rocky', 'crystal', 'tech']
 HEX = re.compile(r'^#[0-9a-fA-F]{6}$')
 KEY_FILE = Path.home() / '.config' / 'cosmos' / 'anthropic-key'
+HUB_CLIENT = Path.home() / '.config' / 'omarchy' / 'plugins' / 'local.coordination' / 'hub_client.py'
+HUB_AGENTS = ('auto', 'local', 'claude', 'codex', 'copilot')
+HUB_TIMEOUT = 240            # seconds before the task is cancelled
+HUB_POLL = 2
 DEFAULT_CLAUDE_MODEL = 'claude-opus-5-5'
 MAX_DESCRIPTION = 300
 
@@ -262,6 +276,75 @@ def ollama(text, url, model, opener=http_json):
     return json.loads(out.get('response') or '{}')
 
 
+# ------------------------------------------------------------------ hub
+
+
+def load_hub_client(path=HUB_CLIENT):
+    spec = importlib.util.spec_from_file_location('cosmos_planet_hub_client', path)
+    if not spec or not spec.loader or not Path(path).is_file():
+        raise RuntimeError('the Coordination plugin (hub_client.py) is not installed')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def hub_prompt(text):
+    return (INSTRUCTIONS + '\n\nThis request is not about the files in this workspace: do not read, run or change '
+            'anything. Reply with one JSON object and nothing else (no prose, no code fence), with exactly these keys: '
+            'name (string), style (one of ' + ', '.join(STYLES) + '), colors (3 to 6 "#rrggbb"), rings (true or '
+            'false), ringColors (2 or 3 "#rrggbb"), spot ("#rrggbb"), rim ("#rrggbb").\n\nPlanet description: ' + text)
+
+
+def json_in(summary):
+    """The JSON object in an agent's answer, even with words around it."""
+    start, end = summary.find('{'), summary.rfind('}')
+    if start < 0 or end <= start:
+        raise RuntimeError('no JSON in the answer')
+    return json.loads(summary[start:end + 1])
+
+
+def hub(text, agent='auto', workspace='', client=None, sleep=time.sleep, clock=time.monotonic, timeout=HUB_TIMEOUT):
+    """(planet dict, engine label) from a Hub task."""
+    if agent not in HUB_AGENTS:
+        raise ValueError('unknown Hub agent')
+    client = client or load_hub_client()
+    snap = client.snapshot()
+    if not isinstance(snap, dict) or snap.get('status') != 'ready' or not snap.get('online'):
+        raise RuntimeError('the Hub is not online')
+    if agent in ('claude', 'codex', 'copilot') and agent not in (snap.get('agents') or []):
+        raise RuntimeError('%s is not available on the Hub' % agent)
+    spaces = [w for w in snap.get('workspaces') or [] if isinstance(w, str)]
+    if workspace and workspace not in spaces:
+        raise RuntimeError('no Hub workspace %s' % workspace)
+    workspace = workspace or next((w for w in ('cosmos', 'omarchy-cosmos') if w in spaces), spaces[0] if spaces else '')
+    if not workspace:
+        raise RuntimeError('the Hub has no workspace')
+    task = client.call('/tasks', {'request_key': 'cosmos-planet-' + uuid.uuid4().hex, 'prompt': hub_prompt(text),
+                                  'workspace': workspace, 'execution': agent, 'allow_external': agent != 'local'})
+    task_id = task.get('id') if isinstance(task, dict) else None
+    if not isinstance(task_id, str) or not re.fullmatch('[a-f0-9]{32}', task_id):
+        raise RuntimeError('the Hub did not take the task')
+    deadline = clock() + timeout
+    while True:
+        state = client.call('/tasks/' + task_id)
+        status = state.get('status') if isinstance(state, dict) else None
+        if status == 'completed':
+            result = state.get('result') or {}
+            summary = result.get('summary') if isinstance(result, dict) else ''
+            metrics = result.get('metrics') if isinstance(result.get('metrics'), dict) else {}
+            used = metrics.get('engine') if metrics.get('engine') in ('local', 'codex', 'claude', 'copilot') else agent
+            return json_in(str(summary or '')), 'hub · ' + used
+        if status in ('failed', 'cancelled'):
+            raise RuntimeError('the Hub task %s' % status)
+        if status == 'needs_input' or clock() > deadline:
+            try:
+                client.call('/tasks/' + task_id + '/cancel', {})
+            except Exception:  # noqa: BLE001 - the task is abandoned either way
+                pass
+            raise RuntimeError('the Hub task asked for input' if status == 'needs_input' else 'the Hub took too long')
+        sleep(HUB_POLL)
+
+
 # ------------------------------------------------------------------ claude
 
 
@@ -304,16 +387,24 @@ def claude(text, model, sdk=None):
 
 
 def create(text, engine='auto', ollama_url='http://127.0.0.1:11434', ollama_model='', claude_on=False,
-           claude_model='', ollama_fn=ollama, claude_fn=claude):
+           claude_model='', ollama_fn=ollama, claude_fn=claude, hub_on=False, hub_agent='auto', hub_workspace='',
+           hub_fn=hub):
     text = ' '.join(str(text).split())[:MAX_DESCRIPTION]
     if not text:
         raise ValueError('empty description')
-    order = {'auto': ['claude', 'ollama', 'offline'], 'claude': ['claude', 'ollama', 'offline'],
+    order = {'auto': ['hub', 'claude', 'ollama', 'offline'], 'hub': ['hub', 'ollama', 'offline'],
+             'claude': ['claude', 'ollama', 'offline'],
              'ollama': ['ollama', 'offline'], 'offline': ['offline']}.get(engine, ['offline'])
     notes = []
     for name in order:
+        label = name
         try:
-            if name == 'claude':
+            if name == 'hub':
+                if not hub_on and engine != 'hub':
+                    continue
+                raw, label = hub_fn(text, hub_agent, hub_workspace)
+                spec = clean(raw)
+            elif name == 'claude':
                 if not claude_on:
                     continue
                 spec = clean(claude_fn(text, claude_model))
@@ -327,14 +418,17 @@ def create(text, engine='auto', ollama_url='http://127.0.0.1:11434', ollama_mode
         if spec:
             spec['seed'] = seed_for(text)
             spec.setdefault('name', 'Custom world')
-            return {'engine': name, 'planet': spec, 'notes': notes}
+            return {'engine': label, 'planet': spec, 'notes': notes}
         notes.append('%s: unusable answer' % name)
     raise RuntimeError('; '.join(notes) or 'no engine worked')
 
 
 def main(argv):
     ap = argparse.ArgumentParser()
-    ap.add_argument('--engine', default='auto', choices=['auto', 'ollama', 'claude', 'offline'])
+    ap.add_argument('--engine', default='auto', choices=['auto', 'hub', 'ollama', 'claude', 'offline'])
+    ap.add_argument('--hub', default='off', choices=['on', 'off'])
+    ap.add_argument('--hub-agent', default='auto', choices=list(HUB_AGENTS))
+    ap.add_argument('--hub-workspace', default='')
     ap.add_argument('--ollama-url', default='http://127.0.0.1:11434')
     ap.add_argument('--ollama-model', default='')
     ap.add_argument('--claude', default='off', choices=['on', 'off'])
@@ -342,7 +436,9 @@ def main(argv):
     ap.add_argument('description', nargs='+')
     a = ap.parse_args(argv)
     try:
-        out = create(' '.join(a.description), a.engine, a.ollama_url, a.ollama_model, a.claude == 'on', a.claude_model)
+        workspace = a.hub_workspace if re.fullmatch('[a-zA-Z0-9_-]{0,80}', a.hub_workspace) else ''
+        out = create(' '.join(a.description), a.engine, a.ollama_url, a.ollama_model, a.claude == 'on', a.claude_model,
+                     hub_on=a.hub == 'on', hub_agent=a.hub_agent, hub_workspace=workspace)
     except Exception as e:  # noqa: BLE001
         print(json.dumps({'error': str(e)[:300]}))
         return 1

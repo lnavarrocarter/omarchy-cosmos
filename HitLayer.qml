@@ -159,11 +159,12 @@ Item {
       if (!sim.fleetData || !sim.cfg.fleet) return none
       agent = Fleet.AGENTS[slot]
       pad = ctx.pads[agent]
+      if (!pad) return none  // hidden in the Studio
       return padBox(pad, { target: "local.coordination", title: Fleet.label(agent, ctx), lines: agentLines(agent) })
     }
     if (slot >= 51 && slot <= 53) {
-      if (!sim.fleetData || !sim.cfg.fleet || !ctx.padAgents) return none
-      agent = ctx.padAgents[Fleet.AGENTS.length + slot - 51]
+      if (!sim.fleetData || !sim.cfg.fleet || !ctx.roster) return none
+      agent = ctx.roster.solo[slot - 51]
       if (!agent) return none
       pad = ctx.pads[agent]
       return padBox(pad, { target: "", title: Fleet.label(agent, ctx), lines: agentLines(agent) })

@@ -63,7 +63,7 @@ Item {
     function storyPress(): string { return saver.sim.storyMash() ? "pressed" : "not waiting" }
     function storyReset(): string { saver.sim.storyProgress = Stories.progress(null); saver.sim.saveStories(); return "reset" }
     function studio(): void { saver.sim.toggleStudio() }
-    function studioTab(tab: string): void { saver.sim.openStudio(["scene", "world", "crew", "fleet"].indexOf(tab) >= 0 ? tab : "scene") }
+    function studioTab(tab: string): void { saver.sim.openStudio(["scene", "world", "crew", "fleet", "ai"].indexOf(tab) >= 0 ? tab : "scene") }
     function planet(description: string): string { saver.sim.describePlanet(description); return "creating" }
     function status(): string {
       var s = saver.sim

@@ -319,16 +319,35 @@ var SHIPS = {
   ]
 }
 
-function ship(kind, color) {
+// wear 0..3: new, used, worn, wrecked (fleet.js wear: the more of its plan
+// an agent has used, the more beaten its ship). Paint fades towards grey,
+// then scuffs, rust and scorch marks spread over the hull and windows go
+// dark; the same pixels each time, so a ship does not flicker as it ages.
+var RUST = [138, 74, 42], SCORCH = [36, 30, 40], SCUFF = [110, 104, 120]
+
+function ship(kind, color, wear) {
   var rows = SHIPS[kind] || SHIPS.fighter
-  var main = hex(color), shade = mix(hex(color), [20, 16, 40], 0.45)
+  wear = Math.max(0, Math.min(3, Math.round(wear || 0)))
+  var grey = [120, 118, 130]
+  var main = mix(hex(color), grey, [0, 0.15, 0.35, 0.55][wear])
+  var shade = mix(main, [20, 16, 40], 0.45)
+  var marks = [0, 0.07, 0.17, 0.3][wear]
   var s = blank(rows[0].length, rows.length)
   for (var y = 0; y < rows.length; y++) {
     for (var x = 0; x < rows[y].length; x++) {
       var ch = rows[y][x]
-      if (ch === "X") put(s, x, y, main)
-      else if (ch === "x") put(s, x, y, shade)
-      else if (PALETTE[ch]) put(s, x, y, hex(PALETTE[ch]))
+      var rgb = ch === "X" ? main : ch === "x" ? shade : PALETTE[ch] ? hex(PALETTE[ch]) : null
+      if (!rgb) continue
+      var hull = ch === "X" || ch === "x" || ch === "W" || ch === "V"
+      var r = hash(x * 13.7 + y * 71.3 + kind.length * 5.1)
+      if (wear && hull && r < marks) {
+        // Scuffs first, then rust, and on a wreck scorch marks.
+        var k = hash(x * 3.1 + y * 17.9)
+        rgb = wear >= 3 && k < 0.4 ? SCORCH : wear >= 2 && k < 0.75 ? RUST : SCUFF
+      } else if (wear >= 2 && ch === "V" && r < 0.5) {
+        rgb = hex(PALETTE.N)  // a window gone dark
+      }
+      put(s, x, y, rgb)
     }
   }
   return s

@@ -20,6 +20,11 @@ var DEFAULT = {
 // The station models (stationlife.js has their docks and spacewalk spots).
 var STATIONS = ["classic", "torus", "spire", "citadel"]
 
+// Ship shapes (sprites.js SHIPS) an agent can be given in look.shipKinds.
+var SHIP_KINDS = ["fighter", "hauler", "solar", "needle", "saucer", "pod", "wing"]
+var AGENT_ID = /^[a-z0-9][a-z0-9_-]{0,31}$/
+var MAX_AGENT_LOOKS = 48
+
 // Planet styles the generator knows. "bands" is a gas giant; the others are
 // solid worlds drawn from 2D noise.
 var STYLES = ["bands", "storm", "ice", "lava", "ocean", "rocky", "crystal", "tech"]
@@ -93,6 +98,31 @@ function group(user, def) {
   return out
 }
 
+// Ship colours: the core four always (blank = their own colour), plus any
+// other agent id (omarchy.agents) with a valid colour.
+function shipColors(user) {
+  var out = group(user, DEFAULT.ships)
+  var n = 0
+  for (var k in (user && typeof user === "object" ? user : {})) {
+    if (k in out || !AGENT_ID.test(k) || !isHex(user[k]) || n >= MAX_AGENT_LOOKS) continue
+    out[k] = user[k].toLowerCase()
+    n++
+  }
+  return out
+}
+
+// Ship shapes chosen per agent; anything unknown is dropped (fleet.js picks).
+function shipKinds(user) {
+  var out = {}
+  var n = 0
+  for (var k in (user && typeof user === "object" ? user : {})) {
+    if (!AGENT_ID.test(k) || SHIP_KINDS.indexOf(user[k]) < 0 || n >= MAX_AGENT_LOOKS) continue
+    out[k] = user[k]
+    n++
+  }
+  return out
+}
+
 // The first preset drawn in a style: what a custom planet borrows from.
 function styleBase(style) {
   for (var k in PLANETS) if (PLANETS[k].style === style) return PLANETS[k]
@@ -125,7 +155,8 @@ function normalize(look) {
     cat: group(look.cat, DEFAULT.cat),
     dog: group(look.dog, DEFAULT.dog),
     shuttle: group(look.shuttle, DEFAULT.shuttle),
-    ships: group(look.ships, DEFAULT.ships),
+    ships: shipColors(look.ships),
+    shipKinds: shipKinds(look.shipKinds),
     planet: planet(look.planet),
     home: HOMES.indexOf(look.home) >= 0 ? look.home : "island",
     station: STATIONS.indexOf(look.station) >= 0 ? look.station : "classic"
@@ -153,5 +184,5 @@ function palettes(look) {
 }
 
 if (typeof module !== "undefined")
-  module.exports = { DEFAULT: DEFAULT, STYLES: STYLES, STATIONS: STATIONS, PLANETS: PLANETS, HOMES: HOMES, HOME_LAYOUT: HOME_LAYOUT, ground: ground, isHex: isHex,
+  module.exports = { DEFAULT: DEFAULT, SHIP_KINDS: SHIP_KINDS, STYLES: STYLES, STATIONS: STATIONS, PLANETS: PLANETS, HOMES: HOMES, HOME_LAYOUT: HOME_LAYOUT, ground: ground, isHex: isHex,
     normalize: normalize, planet: planet, palettes: palettes, shade: shade }

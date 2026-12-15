@@ -49,8 +49,9 @@ function colorFor(agent) {
   return "#" + hexByte((rgb[0] + m) * 255) + hexByte((rgb[1] + m) * 255) + hexByte((rgb[2] + m) * 255)
 }
 
-function shipKind(agent) {
-  return KINDS[agent] || EXTRA_KINDS[hashOf(agent) % EXTRA_KINDS.length]
+// kinds: look.shipKinds (looks.js), the shapes the user chose.
+function shipKind(agent, kinds) {
+  return (kinds && kinds[agent]) || KINDS[agent] || EXTRA_KINDS[hashOf(agent) % EXTRA_KINDS.length]
 }
 
 // Two letters for a badge: "Grok Bot" -> "GB", "Gemini" -> "GE".
@@ -61,20 +62,27 @@ function initials(name) {
 }
 
 // Who has a hangar, from the probe's roster (fleet_probe.py lists only the
-// agents that are signed in or were used today): { agents, solo, shared, names, ready, key }.
-function roster(fleet) {
+// agents that are signed in or were used today, unless asked for all):
+// { agents, solo, shared, names, ready, key }. opts: { hidden: [ids] the
+// user hid in the Studio, maxPads: hangars of their own before sharing }.
+function roster(fleet, opts) {
+  opts = opts || {}
+  var hidden = Array.isArray(opts.hidden) ? opts.hidden : []
+  var maxPads = Math.max(4, Math.min(10, Math.round(Number(opts.maxPads) || MAX_PADS)))
+  var core = AGENTS.filter(function(a) { return hidden.indexOf(a) < 0 })
   var list = fleet && Array.isArray(fleet.roster) ? fleet.roster : []
   var extras = [], names = {}, ready = {}
   for (var i = 0; i < list.length && extras.length < MAX_EXTRAS; i++) {
     var r = list[i]
-    if (!r || typeof r.id !== "string" || !ID.test(r.id) || AGENTS.indexOf(r.id) >= 0 || names[r.id]) continue
+    if (!r || typeof r.id !== "string" || !ID.test(r.id) || AGENTS.indexOf(r.id) >= 0 || names[r.id]
+        || hidden.indexOf(r.id) >= 0) continue
     extras.push(r.id)
     names[r.id] = typeof r.name === "string" && r.name ? r.name.substr(0, 24) : r.id
     ready[r.id] = r.ready === true
   }
-  var together = AGENTS.length + extras.length > MAX_PADS
-  return { agents: AGENTS.concat(extras), solo: together ? [] : extras, shared: together ? extras : [],
-           names: names, ready: ready, key: extras.join(",") + (together ? "|shared" : "") }
+  var together = core.length + extras.length > maxPads
+  return { agents: core.concat(extras), core: core, solo: together ? [] : extras, shared: together ? extras : [],
+           names: names, ready: ready, key: core.join(",") + "/" + extras.join(",") + (together ? "|shared" : "") }
 }
 
 function label(agent, ctx) {
@@ -133,7 +141,7 @@ function layout(world, attractors, crew, zones) {
   function full(a) { return a && !(a.scale < 1) ? a : null }
   var base = full(station) || full(castaway) || full(planet) || { x: world.width / 2, y: world.height / 2 }
   crew = crew || roster(null)
-  var padAgents = AGENTS.concat(crew.solo)
+  var padAgents = (crew.core || AGENTS).concat(crew.solo)
   // One row on the base's own screen: centred on the base, PAD_GAP between
   // pad centres when there is room, closer when not, and smaller still
   // (scale) when even MIN_GAP does not fit. The shared hangar closes the row.
@@ -169,7 +177,7 @@ function layout(world, attractors, crew, zones) {
   if (base !== station) {
     var xs = padAgents.map(function(a) { return pads[a].x }).concat(hangar ? [hangar.x] : [])
     var mid = Math.floor(xs.length / 2)
-    board = { x: xs.length > 1 ? (xs[mid - 1] + xs[mid]) / 2 : base.x, y: scr.y0 + scr.h * 0.8 }
+    board = { x: xs.length > 1 ? (xs[mid - 1] + xs[mid]) / 2 : xs.length ? xs[0] + 200 : base.x, y: scr.y0 + scr.h * 0.8 }
   }
   return { W: world.width, H: world.height, planet: planet, castaway: castaway, station: station, base: base, pads: pads,
            roster: crew, padAgents: padAgents, hangar: hangar, padScale: scale, billboard: board }
@@ -381,6 +389,20 @@ function fuel(agent, stats, budgets) {
   return Math.max(0, Math.min(1, 1 - (s.tokens_today || 0) / budget))
 }
 
+// Whether the fuel is known: a plan limit, a budget, or the sun.
+function fuelKnown(agent, stats, budgets) {
+  var s = stats || {}
+  return agent === "local" || typeof s.limit_used === "number" || !!(budgets && budgets[agent] > 0)
+}
+
+// How beaten a ship looks, 0..3 (sprites.js ship wear): new with a full
+// tank, used, worn, wrecked near empty. Unknown fuel looks used, never new.
+function wear(agent, stats, budgets) {
+  if (!fuelKnown(agent, stats, budgets)) return 1
+  var f = fuel(agent, stats, budgets)
+  return f >= 0.85 ? 0 : f >= 0.5 ? 1 : f >= 0.2 ? 2 : 3
+}
+
 function shortNumber(n) {
   if (n >= 1e9) return (n / 1e9).toFixed(1) + "B"
   if (n >= 1e6) return (n / 1e6).toFixed(1) + "M"
@@ -390,7 +412,7 @@ function shortNumber(n) {
 
 if (typeof module !== "undefined") {
   module.exports = { AGENTS: AGENTS, screenAt: screenAt, COLORS: COLORS, MAX_PADS: MAX_PADS, roster: roster, colorFor: colorFor,
-    shipKind: shipKind, initials: initials, label: label, labels: labels, layout: layout, position: position, decide: decide, update: update,
+    shipKind: shipKind, initials: initials, wear: wear, fuelKnown: fuelKnown, label: label, labels: labels, layout: layout, position: position, decide: decide, update: update,
     scouts: scouts, scoutPosition: scoutPosition, fuel: fuel, shortNumber: shortNumber, TRANSIT: TRANSIT, INBOUND: INBOUND,
     MIN_MISSION: MIN_MISSION }
 }

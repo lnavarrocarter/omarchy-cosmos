@@ -60,6 +60,14 @@ Item {
     ollamaJournal: "",
     budgets: ({ claude: 5000000, codex: 3000000, copilot: 1000000 }),
     fuelReserve: 0.2,
+    // The fleet's crew (Studio, Fleet tab): also the agents omarchy.agents
+    // knows that are not active, agents hidden from the scene, hangars of
+    // their own before the others share one, and ships that age as an
+    // agent's plan runs down.
+    fleetAll: false,
+    hiddenAgents: [],
+    maxHangars: 7,
+    shipWear: true,
     weather: true,
     weatherSeconds: 15,
     projectMoons: false,
@@ -84,8 +92,11 @@ Item {
     marathon: true,
     throwRocks: true,
     look: ({}),
-    // Planets from a description (planet_ai.py): engine auto | ollama | claude | offline.
-    ai: ({ engine: "auto", ollamaUrl: "http://127.0.0.1:11434", ollamaModel: "", claude: false, claudeModel: "" })
+    // Planets from a description (planet_ai.py): engine auto | hub | ollama | claude | offline.
+    // hub: a Workbench Hub task; hubAgent auto (the Hub picks) or one agent;
+    // hubWorkspace "" lets planet_ai.py pick one.
+    ai: ({ engine: "auto", ollamaUrl: "http://127.0.0.1:11434", ollamaModel: "", claude: false, claudeModel: "",
+           hub: false, hubAgent: "auto", hubWorkspace: "" })
   })
   property var cfg: defaults
 
@@ -314,9 +325,37 @@ Item {
   function shipSprites(shipColor) {
     var out = ({})
     var list = fleetRoster.agents
-    for (var i = 0; i < list.length; i++) out[list[i]] = Sprites.ship(Fleet.shipKind(list[i]), shipColor(list[i]))
+    for (var i = 0; i < list.length; i++) out[list[i]] = Sprites.ship(Fleet.shipKind(list[i], look.shipKinds), shipColor(list[i]))
     return out
   }
+  // Every agent's ship at each wear level (0 new .. 3 wrecked, fleet.js wear).
+  function wornShips(shipColor) {
+    var out = ({})
+    var list = fleetRoster.agents
+    for (var i = 0; i < list.length; i++) {
+      var kind = Fleet.shipKind(list[i], look.shipKinds), c = shipColor(list[i])
+      out[list[i]] = [0, 1, 2, 3].map(function(w) { return Sprites.ship(kind, c, w) })
+    }
+    return out
+  }
+  function rosterOpts() { return { hidden: cfg.hiddenAgents, maxPads: cfg.maxHangars } }
+  // The crew changed (new agents, or the Studio's choices): new pads and ships.
+  function refreshRoster() {
+    var crew = Fleet.roster(fleetData, rosterOpts())
+    if (crew.key === fleetRoster.key) return
+    fleetRoster = crew
+    fleetCtx = null
+    if (sprites.planet) {
+      var color = function(a) { return look.ships[a] || Fleet.colorFor(a) }
+      var sp = Object.assign({}, sprites)
+      sp.ships = shipSprites(color)
+      sp.shipWear = wornShips(color)
+      sprites = sp
+    }
+    if (world && attractors.length) { fleetCtx = Fleet.layout(world, attractors, fleetRoster, zones); fleetCtx.moons = moonMap }
+    fleetVersion++
+  }
+  onCfgChanged: refreshRoster()
   property string spritesKey: ""
   onLookChanged: buildSprites()
 
@@ -360,6 +399,7 @@ Item {
              Sprites.moon(25, 5, "#c9d98f"), Sprites.moon(29, 6, "#d8b4f0")],
       rock: [Sprites.rock(3, 9), Sprites.rock(7, 6), Sprites.rock(11, 4), Sprites.rock(19, 7)],
       ships: shipSprites(shipColor),
+      shipWear: wornShips(shipColor),
       crate: Sprites.crate(),
       sun: [Sprites.sun(22, 0), Sprites.sun(22, 1)],
       rocket: Sprites.rocket(),
@@ -1281,19 +1321,9 @@ Item {
     if (!data || typeof data !== "object" || !data.agents || !data.hub) return
     if (!Array.isArray(data.hub.tasks)) data.hub.tasks = []
     if (!Array.isArray(data.events)) data.events = []
-    var crew = Fleet.roster(data)
-    if (crew.key !== fleetRoster.key) {
-      // New agents (or the shared hangar opening): new pads, and their ships.
-      fleetRoster = crew
-      fleetCtx = null
-      if (sprites.planet) {
-        var sp = Object.assign({}, sprites)
-        sp.ships = shipSprites(function(a) { return look.ships[a] || Fleet.colorFor(a) })
-        sprites = sp
-      }
-    }
-    if (!fleetCtx) { fleetCtx = Fleet.layout(world, attractors, fleetRoster, zones); fleetCtx.moons = moonMap }
     fleetData = data
+    refreshRoster()
+    if (!fleetCtx) { fleetCtx = Fleet.layout(world, attractors, fleetRoster, zones); fleetCtx.moons = moonMap }
     var ws = Array.isArray(data.hub.workspaces) ? data.hub.workspaces : []
     if (JSON.stringify(ws) !== JSON.stringify(workspaceNames)) { workspaceNames = ws; syncMoons() }
     var before = ships
@@ -1312,6 +1342,7 @@ Item {
   Process {
     id: fleetProc
     command: ["python3", root.pluginPath("fleet_probe.py")].concat(root.cfg.hub ? [] : ["--no-hub"])
+      .concat(root.cfg.fleetAll ? ["--all-agents"] : [])
       .concat(root.cfg.ollamaJournal ? ["--ollama", String(root.cfg.ollamaJournal)] : [])
     stdout: StdioCollector {
       onStreamFinished: root.applyFleet(text)
