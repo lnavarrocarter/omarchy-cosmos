@@ -18,6 +18,17 @@ Item {
 
   property int hoverSlot: -1
 
+  // What the computer does to the planet now (machine.js), for the billboard.
+  function machineLines() {
+    var m = sim.machine
+    if (!sim.cfg.planetMachine || !sim.cfg.weather || !m) return []
+    var out = [strings.t("machine.title")]
+    if (m.disk) out.push(strings.t(m.disk.full ? "machine.diskFull" : "machine.disk").arg(m.disk.used).arg(m.disk.size))
+    out.push(strings.t("machine.ram").arg(m.ram.used).arg(m.ram.clouds))
+    out.push(strings.t("machine.cpu").arg(m.cpu.used).arg(Math.round(m.cpu.spin * 10) / 10))
+    return out
+  }
+
   function hitItem(i) { return [h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19, h20,
     h21, h22, h23, h24, h25, h26, h27, h28, h29, h30, h31, h32, h33, h34, h35, h36, h37, h38, h39, h40, h41, h42, h43,
     h44, h45, h46, h47, h48, h49, h50, h51, h52, h53, h54][i] || null }
@@ -192,6 +203,7 @@ Item {
       return place(ctx.billboard.x - 150, ctx.billboard.y, 300, 64,
         { target: "local.coordination", title: "Hub",
           lines: [strings.t(sim.fleetData.hub && sim.fleetData.hub.online ? "hub.online" : "hub.offline")]
+            .concat(machineLines())
             .concat(sim.canOpen("local.coordination") ? [strings.t("open.coordination")] : []) })
     }
     if (slot < 9) {

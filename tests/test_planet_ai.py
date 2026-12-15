@@ -235,3 +235,41 @@ class HubTest(unittest.TestCase):
         self.assertEqual(calls, [('claude', 'w')])
         out = pa.create('ocean', engine='hub', hub_fn=fake)
         self.assertEqual(out['engine'], 'hub · claude')
+
+
+class CharacterTest(unittest.TestCase):
+    def test_clean_keeps_a_checked_character(self):
+        spec = pa.clean({'style': 'lava', 'colors': ['#000000', '#ff0000'], 'rings': False, 'terrain': 9,
+                                'swirl': float('nan'), 'haze': True, 'ringTilt': -0.3, 'features': ['rift', 'evil', 'rift',
+                                'aurora', 'cities', 'craters'], 'mood': 'angry', 'lore': '<i>Arde</i>\nsin  fin'})
+        self.assertEqual(spec['terrain'], 2.5)
+        self.assertNotIn('swirl', spec)
+        self.assertNotIn('haze', spec)
+        self.assertEqual(spec['ringTilt'], -0.3)
+        self.assertEqual(spec['features'], ['rift', 'aurora', 'cities'])
+        self.assertNotIn('mood', spec)
+        self.assertEqual(spec['lore'], 'iArde/i sin fin')
+
+    def test_what_a_model_leaves_out_varies_with_the_description(self):
+        a = pa.vary({'swirl': 0.9}, 'un mundo de hielo')
+        b = pa.vary({}, 'un mundo de fuego')
+        self.assertEqual(a['swirl'], 0.9)
+        for k, (lo, hi) in pa.RANGES.items():
+            self.assertTrue(lo <= a[k] <= hi and lo <= b[k] <= hi, k)
+        self.assertNotEqual([a[k] for k in pa.RANGES], [b[k] for k in pa.RANGES])
+        self.assertIn(b['mood'], pa.MOODS)
+        self.assertEqual(pa.vary({}, 'x'), pa.vary({}, 'x'))
+
+    def test_offline_reads_character_words(self):
+        p = pa.create('un mundo de lava salvaje con volcanes y una gran grieta', engine='offline')['planet']
+        self.assertEqual(p['style'], 'lava')
+        self.assertEqual(p['features'], ['volcanoes', 'rift'])
+        self.assertEqual(p['mood'], 'wild')
+        p = pa.create('planeta oceánico tranquilo con islas, ciudades y una luna', engine='offline')['planet']
+        self.assertEqual((p['style'], p['mood'], p['terrain']), ('ocean', 'calm', 2.2))
+        self.assertEqual(p['features'], ['cities', 'moonlet'])
+
+    def test_the_prompts_ask_for_personality(self):
+        self.assertIn('personality', pa.INSTRUCTIONS)
+        self.assertIn('lore', pa.hub_prompt('x'))
+        self.assertIn('features', pa.SCHEMA['required'])

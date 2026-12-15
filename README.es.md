@@ -79,9 +79,14 @@ El escenario participa: el viento dobla la palmera y las ventanas de la estació
 - **Haz clic** en la isla para un episodio al azar, o en el perro, el gato o el astronauta para una reacción suya.
 - **Arrastra** una roca y lánzala: mantiene la velocidad del puntero hasta que la gravedad y el roce la frenan.
 - **Tu computador** cambia el clima:
-  - la CPU trae tormentas al planeta;
+  - la CPU trae tormentas y auroras al planeta;
   - la RAM espesa el campo de asteroides;
   - la GPU acelera la rueda de la estación.
+- **Tu equipo vive en el planeta** (`planetMachine`, activo por defecto): cuanto más lleno está el disco de tu carpeta
+  personal, más avanzan los casquetes polares, y casi lleno (90 %) su borde se agrieta y brilla; la RAM en uso trae
+  nubes (hasta diez); una CPU ocupada hace girar el planeta hasta tres veces más rápido y adelanta sus grandes momentos
+  (tormentas, erupciones, géiseres). Tu diseño no cambia: en otro equipo, el mismo planeta vive distinto. El tooltip del
+  cartel y el Studio dicen qué está haciendo cada parte.
 - **Ciclo del día**: el sol cruza el panorama entre `sunrise` y `sunset`, y de noche la luna muestra su fase real. Cada
   hora pasa un cohete con la hora.
 - **Salvapantallas**: después del tiempo `idle.screensaver` de Omarchy, la escena cubre todas las pantallas con un reloj
@@ -107,7 +112,14 @@ sobre la escena en vivo, y cada cambio se ve en el momento:
   el planeta: diez estilos (con anillos, tormenta, amatista, hielo, lava, océano, desierto, tóxico, cristal y **Forja
   Rota**, un mundo-máquina con un anillo artificial roto, satélites, estaciones, naves nodriza, un ascensor espacial,
   torretas que derriban chatarra y trozos de corteza que se desprenden en las fisuras y derraman sus mares), anillos sí
-  o no, o **uno creado desde tu propia descripción**.
+  o no, o **uno creado desde tu propia descripción**. Cada planeta tiene **carácter**: su relieve (de grandes
+  continentes a archipiélagos), turbulencia, atmósfera, cómo se inclinan, abren y ensanchan sus anillos, hasta tres
+  rasgos propios (cráteres, volcanes, una gran grieta, ciudades, tormentas, auroras, una lunita), un ánimo (tranquilo,
+  vivo, salvaje: qué tan rápido vive) y una frase de leyenda. La IA los elige; el Studio te deja ajustarlos a mano.
+  **Guardar y compartir**: una galería de hasta 12 planetas (los que
+  crea la IA se guardan solos) y **Copiar código**, un código `cosmos-planet:1:…` con el diseño del planeta para pegarlo
+  donde quieras; al pegarlo de vuelta sale el mismo planeta, revisado como cualquier otro, así que un código no puede
+  traer nada más que un planeta.
 - **Personajes**: colores del traje, visor y detalle del astronauta, del gato, del perro y del transbordador. Los
   episodios también los usan.
 - **Casa, estación y planeta** incluye también **memoria y proyectos**: la escena de memoria, las lunas de proyectos y
@@ -179,7 +191,9 @@ copia al lugar nuevo.)
 | `sceneSeconds` | duración mínima y máxima de cada escena de la isla |
 | `pauseOnFullscreen` | oculta la escena bajo ventanas a pantalla completa; pausa si todas las pantallas tienen una |
 | `seed` | cambia la disposición inicial |
-| `weather`, `weatherSeconds` | lecturas de CPU, RAM y GPU, y cada cuánto se toman |
+| `weather`, `weatherSeconds` | lecturas de CPU, RAM, GPU y disco personal, y cada cuánto se toman |
+| `planetMachine` | el equipo vive en el planeta: disco → casquetes, RAM → nubes, CPU → giro y grandes momentos |
+| `planetGallery` | los planetas guardados en el Studio (solo diseños, 12 como máximo) |
 | `dayCycle`, `sunrise`, `sunset` | sol y luna; horas como `"HH:MM"` (por defecto 06:35 y 20:40) |
 | `planetSpin`, `spinMinutes` | el planeta gira, una vuelta completa cada `spinMinutes` (40 por defecto) |
 | `planetFx` | vida propia según el estilo del planeta: nubes y reflejo del sol en los océanos, volcanes en erupción en la lava, aurora y destellos en el hielo, polvo e impactos en la roca, destellos de prisma en el cristal, balizas y chispas en la forja |

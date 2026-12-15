@@ -77,9 +77,14 @@ The scenery joins in: wind bends the palm, the station's windows throw a party.
 - **Click** the island for a random episode, or click the dog, the cat or the astronaut for one of their own reactions.
 - **Drag** a drifting rock and throw it: it keeps your pointer's speed until gravity and drag take over.
 - **Your computer** stirs the weather:
-  - CPU brings storms to the planet;
+  - CPU brings storms and the aurora to the planet;
   - RAM thickens the asteroid field;
   - GPU spins the station's wheel.
+- **Your computer lives in the planet** (`planetMachine`, on by default): the fuller your home disk, the further the
+  polar caps reach, and nearly full (90 %) their edge cracks and glows; the RAM in use brings clouds (up to ten); a busy
+  CPU spins the planet up to three times faster and brings its big moments (storms, eruptions, geysers) sooner. Your
+  design stays the same: on another computer, the same planet lives differently. The billboard's tooltip and the
+  Studio say what each part is doing now.
 - **Day cycle**: the sun crosses the panorama between `sunrise` and `sunset`, and the moon shows its real phase at night.
   A rocket crosses every hour with the time.
 - **Screensaver**: after Omarchy's `idle.screensaver` delay, the scene covers every screen with a clock, and episodes
@@ -104,7 +109,12 @@ scene, and every change shows as you make it:
   (ringed, storm, amethyst, ice, lava, ocean, desert, toxic, crystal, and **Broken Forge**, a machine world with an
   artificial broken ring, satellites, stations, motherships, a space elevator, ring turrets that shoot scrap down, and
   chunks of crust that tear off at the fissures and spill their seas), rings on or off, or **one made from your own
-  description**.
+  description**. Every planet has a **character**: its terrain (huge continents to archipelagos), turbulence,
+  atmosphere, how its rings lean, open and spread, up to three marks of its own (craters, volcanoes, a great rift,
+  cities, storms, aurora, a moonlet), a mood (calm, lively, wild: how fast it lives) and a line of lore. The AI picks
+  them; the Studio lets you tune them by hand. **Keep and share**: a gallery of up to 12 planets (the AI's are kept on their own), and **Copy code**,
+  a `cosmos-planet:1:…` code of the planet's design to paste anywhere; pasting one back gives the same planet, checked
+  like any other, so a code can carry nothing but a planet.
 - **Characters**: colours for the astronaut's suit, visor and accent, the cat, the dog and the shuttle. Episodes use
   them too.
 - **Home, station & planet** also holds **memory and projects**: the memory scene, project moons and how many, and the
@@ -175,7 +185,9 @@ updates and reinstalls never touch it and edits apply on save. `config.example.j
 | `sceneSeconds` | min and max length of each island vignette |
 | `pauseOnFullscreen` | hide the scene under fullscreen windows; pause when every screen has one |
 | `seed` | changes the starting layout |
-| `weather`, `weatherSeconds` | CPU, RAM and GPU readings, and how often to take them |
+| `weather`, `weatherSeconds` | CPU, RAM, GPU and home disk readings, and how often to take them |
+| `planetMachine` | the computer lives in the planet: disk → polar caps, RAM → clouds, CPU → spin and big moments |
+| `planetGallery` | the Studio's kept planets (designs only, at most 12) |
 | `dayCycle`, `sunrise`, `sunset` | sun and moon; times as `"HH:MM"` (default 06:35 and 20:40) |
 | `planetSpin`, `spinMinutes` | the planet turns, a full turn every `spinMinutes` (default 40) |
 | `planetFx` | life on the planet to suit its style: clouds and sun glint on oceans, erupting vents on lava, aurora and sparkle on ice, dust and impacts on rock, prism glints on crystal, beacons and sparks on the forge |

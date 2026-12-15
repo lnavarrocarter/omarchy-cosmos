@@ -1,5 +1,6 @@
 import QtQuick
 import "planetfx.js" as Fx
+import "looks.js" as Looks
 
 // The planet's own life, drawn over its disc: something different for each
 // style, attached to the turning surface, plus its rare big moment
@@ -24,6 +25,10 @@ Item {
   // How dark the sky is: 0 at noon, 1 on a moonless night.
   readonly property real dark: sim && sim.planetLight ? 1 - sim.planetLight.level : 0
   readonly property bool on: !!sim && sim.cfg.planetFx !== false
+  // The planet's character (looks.js): how fast it lives, and its marks.
+  readonly property real pace: Looks.pace(spec ? spec.mood : "")
+  readonly property var features: spec && Array.isArray(spec.features) ? spec.features : []
+  readonly property color accent: spec && spec.spot ? spec.spot : "#7dffb0"
 
   readonly property var ev: sim ? sim.planetEvent : null
   readonly property real evAge: ev ? t - ev.at : -1
@@ -102,13 +107,58 @@ Item {
     }
   }
 
+  // ------------------------------------------------ character: aurora, moonlet
+
+  // Aurora: curtains of light round both poles, swaying.
+  Repeater {
+    model: fx.features.indexOf("aurora") >= 0 ? 48 : 0
+    Item {
+      required property int index
+      readonly property bool north: index < 24
+      readonly property real lon: (index % 24) * Math.PI * 2 / 24 + fx.t * 0.08 * fx.pace
+      readonly property var p: fx.at(lon, north ? -0.9 : 0.9)
+      readonly property real sway: 0.5 + 0.5 * Math.sin(fx.t * 1.3 * fx.pace + index * 0.9)
+      visible: p.front > 0.05
+      x: fx.snap(p.x); y: fx.snap(p.y)
+      Repeater {
+        model: 3
+        Px {
+          required property int index
+          y: (parent.north ? -1 : 1) * fx.snap(index * fx.blk * (1 + parent.sway))
+          color: index === 0 ? "#ffffff" : fx.accent
+          opacity: (0.55 - index * 0.15) * (0.5 + 0.5 * parent.sway) * (0.45 + 0.55 * fx.dark)
+        }
+      }
+    }
+  }
+
+  // A small moon of its own, close in, hidden while it passes behind.
+  Item {
+    id: moonlet
+    readonly property real a: fx.t * 0.22 * fx.pace + fx.seed
+    readonly property real r: fx.rad * 1.5
+    readonly property real mx: Math.cos(a) * r
+    readonly property real my: Math.sin(a) * r * 0.28 - fx.rad * 0.12
+    visible: fx.features.indexOf("moonlet") >= 0 && (Math.sin(a) > 0 || Math.abs(mx) > fx.rad * 1.04)
+    x: fx.snap(mx); y: fx.snap(my)
+    Rectangle {
+      x: -15; y: -15; width: 30; height: 30; radius: 15
+      color: fx.colors[Math.min(1, fx.colors.length - 1)]
+      // Its night side, away from the planet's sun.
+      Rectangle {
+        x: parent.width * 0.45; y: 0; width: parent.width * 0.55; height: parent.height
+        radius: parent.radius; color: "#1a1428"; opacity: 0.55
+      }
+    }
+  }
+
   // ------------------------------------------------ gas giants: wisps, vortex
 
   Repeater {
     model: fx.style === "bands" || fx.style === "storm" ? 7 : 0
     Rectangle {
       required property int index
-      readonly property var p: fx.at(index * 0.9 + fx.t * 0.012 * (1 + (index % 3) * 0.4), (Fx.hash(fx.seed + index * 5) - 0.5) * 1.5)
+      readonly property var p: fx.at(index * 0.9 + fx.t * 0.012 * fx.pace * (1 + (index % 3) * 0.4), (Fx.hash(fx.seed + index * 5) - 0.5) * 1.5)
       visible: p.front > 0.12
       antialiasing: false
       width: fx.snap((30 + 30 * Fx.hash(index * 3)) * p.front) + fx.blk
@@ -138,13 +188,17 @@ Item {
     }
   }
 
-  // ------------------------------------------------ ocean: clouds and glint
+  // ------------------------------------------------ clouds and the ocean's glint
 
+  // Clouds: the RAM in use (machine.js) on any world, ash over lava; with
+  // the computer left out, only the ocean world has its usual nine.
+  readonly property int clouds: sim && sim.planetClouds >= 0 ? sim.planetClouds : (style === "ocean" ? 9 : 0)
   Repeater {
-    model: fx.style === "ocean" ? 9 : 0
+    model: fx.clouds
     Puff {
+      tint: fx.style === "lava" ? "#8f8794" : fx.style === "tech" ? "#d8e4f0" : "#f2f8ff"
       required property int index
-      readonly property var p: fx.at(index * 0.72 + fx.t * 0.02, (Fx.hash(fx.seed * 3 + index * 7) - 0.5) * 1.4)
+      readonly property var p: fx.at(index * 0.72 + fx.t * 0.02 * fx.pace, (Fx.hash(fx.seed * 3 + index * 7) - 0.5) * 1.4)
       visible: p.front > 0.08
       x: fx.snap(p.x); y: fx.snap(p.y)
       k: Math.max(0.2, p.front); big: 0.8 + 0.5 * Fx.hash(index * 5)

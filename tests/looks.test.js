@@ -73,3 +73,69 @@ test("ships: colours and shapes for any agent id, checked", () => {
   assert.deepStrictEqual(L.normalize({}).shipKinds, {})
   for (const k of L.SHIP_KINDS) assert.ok(S.ship(k, "#ff0000").w > 0)
 })
+
+test("a planet travels as a code and comes back the same", () => {
+  const p = L.planet({ name: "Ocäsia ✨", style: "ocean", colors: ["#083b50", "#19b8b0", "#cb603c"], rings: false, seed: 887 })
+  const code = L.planetCode(p)
+  assert.ok(code.startsWith("cosmos-planet:1:"))
+  assert.ok(/^[A-Za-z0-9:_-]+$/.test(code), "safe to paste anywhere")
+  const back = L.planetFromCode("  " + code.slice(0, 30) + "\n" + code.slice(30) + " ")
+  assert.deepStrictEqual(L.design(back), L.design(p))
+  assert.strictEqual(back.preset, "custom")
+  assert.strictEqual(back.name, "Ocäsia ✨")
+})
+
+test("anything else is not a planet code", () => {
+  assert.strictEqual(L.planetFromCode("hello"), null)
+  assert.strictEqual(L.planetFromCode("cosmos-planet:1:!!!"), null)
+  assert.strictEqual(L.planetFromCode("cosmos-planet:1:" + "A".repeat(3000)), null)
+  const bad = "cosmos-planet:1:" + Buffer.from(JSON.stringify({ style: "evil" })).toString("base64url")
+  assert.strictEqual(L.planetFromCode(bad), null)
+  // Junk values are cleaned like any planet.
+  const junk = "cosmos-planet:1:" + Buffer.from(JSON.stringify({ style: "lava", colors: ["red", "<x>"], seed: 1e9, x: 1 })).toString("base64url")
+  const p = L.planetFromCode(junk)
+  assert.strictEqual(p.style, "lava")
+  assert.ok(p.colors.every((c) => /^#[0-9a-f]{6}$/i.test(c)))
+  assert.ok(!("x" in p))
+  assert.ok(p.seed < 1000)
+})
+
+test("the gallery keeps designs, newest first, no repeats, at most 12", () => {
+  let g = []
+  for (let i = 0; i < 15; i++) g = L.galleryAdd(g, { style: "ice", seed: i })
+  assert.strictEqual(g.length, L.MAX_GALLERY)
+  assert.strictEqual(g[0].seed, 14)
+  g = L.galleryAdd(g, { style: "ice", seed: 14 })
+  assert.strictEqual(g.filter((p) => p.seed === 14).length, 1)
+  assert.strictEqual(L.galleryRemove(g, 0)[0].seed, 13)
+  assert.deepStrictEqual(L.gallery([null, { style: "nope" }, "x"]), [])
+})
+
+test("a planet's character is checked, and left out it looks as before", () => {
+  const plain = L.planet({ preset: "ocean" })
+  assert.strictEqual(plain.terrain, 1)
+  assert.strictEqual(plain.swirl, 0)
+  assert.strictEqual(plain.haze, 0)
+  assert.strictEqual(plain.ringTilt, -0.2)
+  assert.deepStrictEqual(plain.features, [])
+  assert.strictEqual(plain.mood, "lively")
+  const wild = L.planet({ style: "lava", colors: ["#000000", "#ff0000"], terrain: 9, swirl: -1, haze: "0.5",
+    ringTilt: null, features: ["rift", "rift", "evil", "craters", "aurora", "cities"], mood: "angry",
+    lore: '<b>Un "mundo"</b>\nque arde' + "x".repeat(300) })
+  assert.strictEqual(wild.terrain, 2.5)
+  assert.strictEqual(wild.swirl, 0)
+  assert.strictEqual(wild.haze, 0.5)
+  assert.strictEqual(wild.ringTilt, -0.2)
+  assert.deepStrictEqual(wild.features, ["rift", "craters", "aurora"])
+  assert.strictEqual(wild.mood, "lively")
+  assert.ok(!/[<>"\n]/.test(wild.lore) && wild.lore.length <= 140 && wild.lore.startsWith("bUn mundo/b que arde"))
+  assert.strictEqual(L.pace("calm") < 1 && L.pace("wild") > 1, true)
+})
+
+test("the character travels in a planet's code", () => {
+  const p = L.planet({ style: "bands", colors: ["#6c4bd1", "#a98bff"], swirl: 0.9, features: ["storms"], mood: "wild",
+    lore: "Un gigante que nunca duerme." })
+  const back = L.planetFromCode(L.planetCode(p))
+  assert.deepStrictEqual(L.design(back), L.design(p))
+  assert.strictEqual(back.lore, "Un gigante que nunca duerme.")
+})

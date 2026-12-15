@@ -29,6 +29,21 @@ var MAX_AGENT_LOOKS = 48
 // solid worlds drawn from 2D noise.
 var STYLES = ["bands", "storm", "ice", "lava", "ocean", "rocky", "crystal", "tech"]
 
+// A planet's character, beyond its style and colours (all optional; left
+// out, the planet looks as it always did):
+// - terrain 0.5-2.5: the size of its features, from huge continents and wide
+//   bands (low) to archipelagos and fine stripes (high);
+// - swirl 0-1: how turbulent the surface is, calm to boiling;
+// - haze 0-1: a thick atmosphere glowing around it, in the rim colour;
+// - ringTilt -0.7-0.7, ringOpen 0.12-0.6, ringWidth 0.5-1.6: how the rings
+//   lean, how open we see them and how wide they are;
+// - features, up to 3: marks of its own;
+// - mood: how it moves (calm, lively, wild);
+// - lore: one line about it, in the user's words.
+var FEATURES = ["craters", "volcanoes", "rift", "cities", "storms", "aurora", "moonlet"]
+var MOODS = ["calm", "lively", "wild"]
+var MAX_LORE = 140
+
 var PLANETS = {
   ringed: { name: "Ringed giant", style: "bands", rings: true,
     colors: ["#d98e5a", "#f1d3a1", "#b5653f", "#e8b980", "#8c4a3a", "#f0c48c"],
@@ -144,8 +159,145 @@ function planet(p) {
     ringColors: colorList(p.ringColors, base.ringColors || ["#cdbb9a", "#a8956f", "#e4d6b6"], 1, 4),
     spot: colorOr(p.spot, base.spot || "#c2453a"),
     rim: colorOr(p.rim, base.rim || "#ffb27a"),
-    seed: Math.abs(Math.round(Number(p.seed) || 0)) % 1000
+    seed: Math.abs(Math.round(Number(p.seed) || 0)) % 1000,
+    terrain: range(p.terrain, 0.5, 2.5, base.terrain || 1),
+    swirl: range(p.swirl, 0, 1, base.swirl || 0),
+    haze: range(p.haze, 0, 1, base.haze || 0),
+    ringTilt: range(p.ringTilt, -0.7, 0.7, base.ringTilt !== undefined ? base.ringTilt : -0.2),
+    ringOpen: range(p.ringOpen, 0.12, 0.6, base.ringOpen || 0.3),
+    ringWidth: range(p.ringWidth, 0.5, 1.6, base.ringWidth || 1),
+    features: features(p.features),
+    mood: MOODS.indexOf(p.mood) >= 0 ? p.mood : "lively",
+    lore: lore(p.lore)
   }
+}
+
+// A number kept within lo..hi, rounded to hundredths; else the fallback.
+function range(v, lo, hi, fallback) {
+  if (typeof v !== "number" && typeof v !== "string") return fallback
+  v = typeof v === "string" && v.trim() === "" ? NaN : Number(v)
+  if (!isFinite(v)) return fallback
+  return Math.round(Math.max(lo, Math.min(hi, v)) * 100) / 100
+}
+
+// How fast a planet of this mood lives: its clouds, its turn, its big moments.
+function pace(mood) { return mood === "calm" ? 0.55 : mood === "wild" ? 1.8 : 1 }
+
+function features(v) {
+  var out = []
+  for (var i = 0; Array.isArray(v) && i < v.length && out.length < 3; i++)
+    if (FEATURES.indexOf(v[i]) >= 0 && out.indexOf(v[i]) < 0) out.push(v[i])
+  return out
+}
+
+// One line of plain text: no markup, no control characters.
+function lore(v) {
+  if (typeof v !== "string") return ""
+  return v.replace(/[\x00-\x1f\x7f]/g, " ").replace(/[<>&"`]/g, "").replace(/\s+/g, " ").trim().slice(0, MAX_LORE)
+}
+
+// ---------------------------------------------------------------- sharing
+
+// A planet as a short code to paste anywhere: "cosmos-planet:1:" and its
+// design (never the computer's traits, which each computer adds) as UTF-8
+// JSON in URL-safe base64. Pasted back, it goes through planet() like any
+// other spec, so a code can never carry more than a planet.
+var CODE = "cosmos-planet:1:"
+var B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+var MAX_GALLERY = 12
+
+function utf8(text) {
+  var out = []
+  for (var i = 0; i < text.length; i++) {
+    var c = text.codePointAt(i)
+    if (c > 0xffff) i++
+    if (c < 0x80) out.push(c)
+    else if (c < 0x800) out.push(0xc0 | c >> 6, 0x80 | c & 63)
+    else if (c < 0x10000) out.push(0xe0 | c >> 12, 0x80 | c >> 6 & 63, 0x80 | c & 63)
+    else out.push(0xf0 | c >> 18, 0x80 | c >> 12 & 63, 0x80 | c >> 6 & 63, 0x80 | c & 63)
+  }
+  return out
+}
+
+function fromUtf8(bytes) {
+  var out = ""
+  for (var i = 0; i < bytes.length;) {
+    var b = bytes[i++], c
+    if (b < 0x80) c = b
+    else if (b >= 0xf0) { c = (b & 7) << 18 | (bytes[i++] & 63) << 12 | (bytes[i++] & 63) << 6 | bytes[i++] & 63 }
+    else if (b >= 0xe0) { c = (b & 15) << 12 | (bytes[i++] & 63) << 6 | bytes[i++] & 63 }
+    else c = (b & 31) << 6 | bytes[i++] & 63
+    out += String.fromCodePoint(c)
+  }
+  return out
+}
+
+function b64(bytes) {
+  var out = ""
+  for (var i = 0; i < bytes.length; i += 3) {
+    var n = bytes[i] << 16 | (bytes[i + 1] || 0) << 8 | (bytes[i + 2] || 0)
+    out += B64[n >> 18 & 63] + B64[n >> 12 & 63]
+    if (i + 1 < bytes.length) out += B64[n >> 6 & 63]
+    if (i + 2 < bytes.length) out += B64[n & 63]
+  }
+  return out
+}
+
+function unb64(text) {
+  var bytes = [], bits = 0, n = 0
+  for (var i = 0; i < text.length; i++) {
+    var v = B64.indexOf(text[i])
+    if (v < 0) return null
+    n = n << 6 | v; bits += 6
+    if (bits >= 8) { bits -= 8; bytes.push(n >> bits & 255) }
+  }
+  return bytes
+}
+
+// Just the design, in a fixed order, so the same planet gives the same code.
+function design(p) {
+  p = planet(p)
+  return { name: p.name, style: p.style, colors: p.colors, rings: p.rings, ringColors: p.ringColors, spot: p.spot,
+           rim: p.rim, seed: p.seed, terrain: p.terrain, swirl: p.swirl, haze: p.haze, ringTilt: p.ringTilt,
+           ringOpen: p.ringOpen, ringWidth: p.ringWidth, features: p.features, mood: p.mood, lore: p.lore }
+}
+
+function planetCode(p) { return CODE + b64(utf8(JSON.stringify(design(p)))) }
+
+// The planet in a pasted code (spaces and line breaks around it are fine),
+// or null when it is not one.
+function planetFromCode(text) {
+  text = String(text || "").replace(/\s+/g, "")
+  if (text.indexOf(CODE) !== 0 || text.length > 2048) return null
+  var bytes = unb64(text.slice(CODE.length))
+  if (!bytes) return null
+  var value
+  try { value = JSON.parse(fromUtf8(bytes)) } catch (e) { return null }
+  if (!value || typeof value !== "object" || STYLES.indexOf(value.style) < 0) return null
+  var out = planet(value)
+  out.preset = "custom"
+  return out
+}
+
+// Saved planets: designs only, newest first, no two the same, at most 12.
+function gallery(list) {
+  var out = [], seen = {}
+  for (var i = 0; Array.isArray(list) && i < list.length && out.length < MAX_GALLERY; i++) {
+    if (!list[i] || typeof list[i] !== "object" || STYLES.indexOf(list[i].style) < 0) continue
+    var d = design(list[i]), key = JSON.stringify(d)
+    if (seen[key]) continue
+    seen[key] = true
+    out.push(d)
+  }
+  return out
+}
+
+function galleryAdd(list, p) { return gallery([design(p)].concat(Array.isArray(list) ? list : [])) }
+
+function galleryRemove(list, index) {
+  var out = gallery(list)
+  out.splice(index, 1)
+  return out
 }
 
 function normalize(look) {
@@ -185,4 +337,6 @@ function palettes(look) {
 
 if (typeof module !== "undefined")
   module.exports = { DEFAULT: DEFAULT, SHIP_KINDS: SHIP_KINDS, STYLES: STYLES, STATIONS: STATIONS, PLANETS: PLANETS, HOMES: HOMES, HOME_LAYOUT: HOME_LAYOUT, ground: ground, isHex: isHex,
-    normalize: normalize, planet: planet, palettes: palettes, shade: shade }
+    normalize: normalize, planet: planet, palettes: palettes, shade: shade, design: design, planetCode: planetCode,
+    planetFromCode: planetFromCode, gallery: gallery, galleryAdd: galleryAdd, galleryRemove: galleryRemove,
+    MAX_GALLERY: MAX_GALLERY, FEATURES: FEATURES, MOODS: MOODS, pace: pace }

@@ -58,3 +58,21 @@ test("planet() at spin 0 is the classic face from a rig", () => {
   const spec = L.planet({ preset: "lava" })
   assert.deepStrictEqual(S.planet(80, 0, spec).data, S.planetFrame(S.planetRig(80, spec), 0).data)
 })
+
+test("every feature draws on every style, and the character changes the picture", () => {
+  const plain = S.planet(40, 0, L.planet({ preset: "desert" }))
+  for (const style of L.STYLES || ["bands", "storm", "ice", "lava", "ocean", "rocky", "crystal", "tech"]) {
+    const spec = L.planet({ style, colors: ["#223344", "#8899aa", "#ccddee", "#ffeecc", "#ff8844", "#ffffff"],
+      features: ["craters", "rift", "volcanoes"], terrain: 2, swirl: 0.7, haze: 1, rings: true, ringTilt: 0.6,
+      ringOpen: 0.55, ringWidth: 1.6 })
+    const f = S.planet(40, 0, spec)
+    assert.ok(f.w > 0 && f.h > 0 && f.data.length === f.w * f.h * 4, style)
+    const g = S.planet(40, 0, Object.assign({}, spec, { features: ["cities", "storms"] }), null, false, 1.3)
+    assert.ok(g.data.length > 0)
+  }
+  const desert = L.planet({ preset: "desert" })
+  const marked = S.planet(40, 0, Object.assign({}, desert, { features: ["craters", "rift"] }))
+  assert.notDeepStrictEqual(marked.data, plain.data)
+  const hazy = S.planet(40, 0, Object.assign({}, desert, { haze: 1 }))
+  assert.ok(hazy.w > plain.w, "a thick atmosphere needs room around the disc")
+})

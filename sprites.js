@@ -578,10 +578,18 @@ function planetRig(R, spec, light, quiet, bandShift) {
   var style = spec.style || "bands"
   var hasRings = spec.rings === undefined ? true : !!spec.rings
   var techRing = style === "tech"
-  var ringOuter = hasRings ? (techRing ? 1.62 : 1.85) : 1.0, ringInner = techRing ? 1.36 : 1.28
-  var tilt = TECH_RING.tilt, rot = TECH_RING.rot
-  var w = Math.ceil(R * 2 * Math.max(1, ringOuter)) + 6
-  var h = Math.ceil(R * 2) + 10
+  // The planet's character (looks.js): how its rings lean and open, how
+  // wide they are, and how thick its atmosphere is.
+  var ringWidth = num(spec.ringWidth, 1)
+  var ringInner = techRing ? 1.36 : 1.28
+  var ringOuter = hasRings ? (techRing ? 1.62 : ringInner + 0.57 * ringWidth) : 1.0
+  var ringGap = ringInner + (ringOuter - ringInner) * 0.47
+  var tilt = techRing ? TECH_RING.tilt : num(spec.ringOpen, TECH_RING.tilt)
+  var rot = techRing ? TECH_RING.rot : num(spec.ringTilt, TECH_RING.rot)
+  var haze = num(spec.haze, 0), hazeR = R * 0.2 * haze + 2.5
+  var ringH = hasRings ? ringOuter * Math.sqrt(Math.sin(rot) * Math.sin(rot) + tilt * tilt * Math.cos(rot) * Math.cos(rot)) : 0
+  var w = Math.ceil(Math.max(R * 2 * Math.max(1, ringOuter), 2 * (R + hazeR))) + 6
+  var h = Math.ceil(Math.max(R * 2 * Math.max(1, ringH), 2 * (R + hazeR))) + 10
   var s = blank(w, h)
   var cx = w / 2, cy = h / 2
   var ringCols = (spec.ringColors || ["#cdbb9a", "#a8956f", "#e4d6b6"]).map(hex)
@@ -596,7 +604,7 @@ function planetRig(R, spec, light, quiet, bandShift) {
       var rx = dx * cr - dy * sr, ry = dx * sr + dy * cr
       var er = Math.sqrt(rx * rx + (ry / tilt) * (ry / tilt))
       var inRing = hasRings && er > R * ringInner && er < R * ringOuter
-      var gap = techRing ? techRingGap(rx, ry / tilt, er / R) : Math.abs(er - R * 1.55) < R * 0.035
+      var gap = techRing ? techRingGap(rx, ry / tilt, er / R) : Math.abs(er - R * ringGap) < R * 0.035 * ringWidth
       var front = ry > 0
       var l = shadeSphere(dx, dy, R, L)
       if (l >= 0 && !(inRing && front && !gap)) {
@@ -620,7 +628,13 @@ function planetRig(R, spec, light, quiet, bandShift) {
         continue
       }
       var d = Math.sqrt(dx * dx + dy * dy)
-      if (d < R + 2.5 && d >= R) put(s, x, y, rim, 70)
+      if (d >= R && d < R + hazeR) {
+        // The atmosphere: a thin rim, or a thick glow fading out (dithered).
+        var fade = 1 - (d - R) / hazeR
+        var a = haze > 0 ? 40 + 150 * Math.pow(fade, 1.6) : 70
+        if (haze > 0 && dither(fade, x, y, 4) <= 0) continue
+        put(s, x, y, rim, haze > 0 ? Math.round(a * (0.45 + 0.55 * level)) : a)
+      }
     }
   }
   var n = disc.length / 6
@@ -632,7 +646,9 @@ function planetRig(R, spec, light, quiet, bandShift) {
   }
   var cols = (spec.colors || PLANET_COLORS).map(hex)
   return { R: R, w: w, h: h, cy: cy, base: s.data, pix: pix, n: n, spec: spec, quiet: !!quiet,
-           bandShift: bandShift || 0, seed: seed, cols: cols, lights: cols[5] || cols[0],
+           bandShift: bandShift || 0, seed: seed, cols: cols, lights: cols[5] || cols[0], capCol: capColor(style, cols),
+           terrain: Math.max(0.5, Math.min(2.5, num(spec.terrain, 1))), swirl: Math.max(0, Math.min(1, num(spec.swirl, 0))),
+           features: Array.isArray(spec.features) ? spec.features : [], has: featureSet(spec.features),
            columns: new Map(), count: 0 }
 }
 
@@ -648,9 +664,16 @@ function planetCell(rig, k, y, out, o) {
   var lon = k / R, wl = wrapLon(lon)
   var lat = (y + 0.5 - rig.cy) / R
     var col, glow = 0, lights = false
-    var nx = lon * 2.2 + 3, ny = lat * 2.6 + 3
+    // Character: the size of its features and how turbulent they are.
+    var sc = rig.terrain, sw = rig.swirl
+    var nx = lon * 2.2 * sc + 3, ny = lat * 2.6 * sc + 3
+    if (sw > 0) {
+      var wx = fbm(nx * 0.6 + 7, ny * 0.6, seed + 61) - 0.5, wy = fbm(nx * 0.6, ny * 0.6 + 7, seed + 67) - 0.5
+      nx += wx * sw * 3; ny += wy * sw * 3
+    }
     if (style === "bands" || style === "storm") {
-      var b = lat * 7 + 0.6 * Math.sin(lon * 3 + bandShift + lat * 4) + noise1(lon * 4 + bandShift, seed) * 0.8
+      var b = lat * 7 * sc + (0.6 + sw * 2.2) * Math.sin(lon * 3 + bandShift + lat * 4 * (1 + sw * 2))
+        + noise1(lon * 4 + bandShift, seed) * (0.8 + sw * 1.5)
       col = cols[Math.floor(((b % cols.length) + cols.length) % cols.length)]
       if (style === "storm") {
         var sx = (wl - 0.45) / 0.32, sy = (lat - 0.32) / 0.13
@@ -707,7 +730,100 @@ function planetCell(rig, k, y, out, o) {
       col = cols[f % cols.length]
       if (hash(Math.floor(nx * 9) * 13 + Math.floor(ny * 9) * 7 + seed) > 0.985) { col = cols[cols.length - 1]; glow = 0.7 }
     }
+  if (rig.features.length) {
+    var f = planetFeatures(rig, wl, lat, k, y, col, glow, lights, spot, nx, ny)
+    col = f.col; glow = f.glow; lights = f.lights
+  }
+  // The disk's polar caps (machine.js): from each pole down to 1 - caps,
+  // with a ragged edge; a nearly full disk cracks and glows along it.
+  if (spec.caps > 0) {
+    var edge = 1 - spec.caps + (noise1(lon * 3 + 11, seed + 40) - 0.5) * 0.09
+    var al = Math.abs(lat)
+    if (al > edge) {
+      col = rig.capCol; glow = 0; lights = false
+      if (hash(k * 5 + y * 11 + seed) > 0.9) col = mix(col, [255, 255, 255], 0.5)
+    } else if (spec.capsFull && al > edge - 0.035) {
+      col = [255, 106, 58]; glow = 0.85; lights = false
+    }
+  }
   out[o] = col[0]; out[o + 1] = col[1]; out[o + 2] = col[2]; out[o + 3] = glow; out[o + 4] = lights ? 1 : 0
+}
+
+// A planet's own marks (looks.js FEATURES) over its style's surface: craters,
+// volcanoes, a great rift, city lights, a swarm of storms. aurora and moonlet
+// move, so PlanetFx draws them.
+function planetFeatures(rig, wl, lat, k, y, col, glow, lights, spot, nx, ny) {
+  var seed = rig.seed, has = rig.has
+  if (has.craters) {
+    for (var c = 0; c < 14; c++) {
+      var clon = (hash(seed * 37 + c) - 0.5) * 2 * Math.PI, clat = (hash(seed * 19 + c * 5) - 0.5) * 1.5
+      var cr = 0.07 + Math.pow(hash(seed * 7 + c * 13), 2) * 0.2
+      var dd = Math.hypot(wrapLon(wl - clon) * Math.sqrt(Math.max(0.05, 1 - clat * clat)), (lat - clat) * 1.2)
+      if (dd < cr) {
+        // Lit rim on the sun's side, shadowed floor.
+        var rimSide = (wrapLon(wl - clon) + (lat - clat)) < 0
+        col = dd > cr * 0.7 ? mix(col, rimSide ? [255, 255, 255] : [0, 0, 0], rimSide ? 0.4 : 0.3)
+          : mix(col, [0, 0, 0], 0.42 + 0.18 * (1 - dd / cr))
+        lights = false
+      }
+    }
+  }
+  if (has.storms) {
+    for (var t = 0; t < 9; t++) {
+      var slon = (hash(seed * 41 + t * 3) - 0.5) * 2 * Math.PI, slat = (hash(seed * 23 + t * 7) - 0.5) * 1.3
+      var sx = wrapLon(wl - slon) / (0.2 + 0.14 * hash(t + seed)), sy = (lat - slat) / (0.09 + 0.05 * hash(t * 3 + seed))
+      var sd = sx * sx + sy * sy
+      // A spiral: rings of the storm colour round a pale eye.
+      if (sd < 1) {
+        var arm = Math.sin(Math.atan2(sy, sx) * 2 + sd * 9)
+        col = sd < 0.1 ? mix(spot, [255, 255, 255], 0.6) : arm > 0 ? spot : mix(mix(spot, [0, 0, 0], 0.35), col, 0.3)
+        lights = false
+      }
+    }
+  }
+  if (has.rift) {
+    // One long scar across the globe, glowing at its edges.
+    var along = 0.38 * Math.sin(wl * 1.3 + seed) + 0.12 * Math.sin(wl * 3.1 + seed * 2)
+    var off = Math.abs(lat - along) + (noise1(wl * 6, seed + 90) - 0.5) * 0.02
+    if (off < 0.028) { col = [18, 12, 22]; glow = 0; lights = false }
+    else if (off < 0.045) { col = mix(spot, [255, 220, 160], 0.3); glow = 0.75; lights = false }
+  }
+  if (has.volcanoes) {
+    for (var v = 0; v < 6; v++) {
+      var vlon = (hash(seed * 53 + v * 11) - 0.5) * 2 * Math.PI, vlat = (hash(seed * 29 + v * 17) - 0.5) * 1.3
+      var vd = Math.hypot(wrapLon(wl - vlon) * Math.sqrt(Math.max(0.05, 1 - vlat * vlat)), lat - vlat)
+      if (vd < 0.035) { col = [255, 196, 90]; glow = 1; lights = false }
+      else if (vd < 0.1) { col = mix(col, [30, 22, 26], 0.45 + 0.35 * (1 - vd / 0.1)); glow = 0; lights = false }
+      else if (vd < 0.16 && hash(k * 3 + y * 5 + v) > 0.7) { col = mix(col, [255, 120, 60], 0.5) }
+    }
+  }
+  if (has.cities && !glow) {
+    // Clusters of lights wherever the ground is not water.
+    var ground = rig.spec.style !== "ocean" || fbm(nx * 1.3, ny * 1.3, seed) > 0.52
+    if (ground && fbm(nx * 1.7 + 4, ny * 1.7, seed + 77) > 0.56 && hash(k * 7 + y * 13 + seed) > 0.55) lights = true
+  }
+  return { col: col, glow: glow, lights: lights }
+}
+
+function featureSet(list) {
+  var out = {}
+  for (var i = 0; Array.isArray(list) && i < list.length; i++) out[list[i]] = true
+  return out
+}
+
+function num(v, fallback) { v = Number(v); return v === v && v !== null && isFinite(v) ? v : fallback }
+
+// What the caps are made of: ice on most worlds, cooled basalt on lava,
+// pale armour on a machine world.
+function capColor(style, cols) {
+  if (style === "lava") return [92, 86, 98]
+  if (style === "tech") return mix(cols[0], [214, 222, 236], 0.6)
+  var light = cols[0], best = -1
+  for (var i = 0; i < cols.length; i++) {
+    var v = cols[i][0] + cols[i][1] + cols[i][2]
+    if (v > best) { best = v; light = cols[i] }
+  }
+  return mix(light, [236, 246, 255], 0.65)
 }
 
 // The planet turned by `spin` radians, as a sprite. Surface cells are

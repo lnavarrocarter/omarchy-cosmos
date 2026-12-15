@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """System probe for Cosmos: CPU, RAM and GPU use as percentages.
 
-Prints one JSON object: {"cpu": 12, "ram": 46, "gpus": [{"usage": 41}]}.
-CPU and RAM come from /proc. GPU use comes from nvidia-smi when it is
+Prints one JSON object: {"cpu": 12, "ram": 46, "gpus": [{"usage": 41}],
+"disk": {"used": 43.1, "total": 1022...}}. CPU and RAM come from /proc; the
+disk is the filesystem that holds your home folder (its size and how full). GPU use comes from nvidia-smi when it is
 installed, or from the amdgpu sysfs counter; with neither, "gpus" is empty.
 
 With --projects it also asks the Workbench plugin (local.workbench), if it is
@@ -92,6 +93,12 @@ def amd(drm=SYS_DRM):
     return gpus
 
 
+def disk(path=None, usage=shutil.disk_usage):
+    """{'used': percent, 'total': bytes} of the filesystem holding `path` (home)."""
+    total, used, _free = usage(str(path or Path.home()))
+    return {'used': clamp(100.0 * used / total) if total > 0 else 0.0, 'total': int(max(0, total))}
+
+
 def projects(probe=WORKBENCH_PROBE):
     if not probe.is_file():
         return []
@@ -127,6 +134,10 @@ def snapshot(with_projects=False):
     except (OSError, ValueError):
         pass
     out['gpus'] = nvidia() or amd()
+    try:
+        out['disk'] = disk()
+    except OSError:
+        pass
     if with_projects:
         out['projects'] = projects()
     return out

@@ -38,6 +38,11 @@ class SystemProbeTest(unittest.TestCase):
             (d / 'gpu_busy_percent').write_text(v)
         self.assertEqual(sp.amd(self.root), [{'usage': 37.0}])
 
+    def test_disk_is_home_size_and_share_used(self):
+        out = sp.disk('/x', usage=lambda path: (1000, 431, 569))
+        self.assertEqual(out, {'used': 43.1, 'total': 1000})
+        self.assertEqual(sp.disk('/x', usage=lambda path: (0, 0, 0))['used'], 0.0)
+
     def test_values_are_clamped(self):
         self.assertEqual(sp.clamp('140'), 100.0)
         self.assertEqual(sp.clamp(-3), 0.0)
@@ -67,8 +72,13 @@ class SystemProbeTest(unittest.TestCase):
 
     def test_snapshot_shape(self):
         with mock.patch.object(sp, 'cpu', return_value=10.0), mock.patch.object(sp, 'ram', return_value=20.0), \
-                mock.patch.object(sp, 'nvidia', return_value=[]), mock.patch.object(sp, 'amd', return_value=[]):
-            self.assertEqual(sp.snapshot(), {'cpu': 10.0, 'ram': 20.0, 'gpus': []})
+                mock.patch.object(sp, 'nvidia', return_value=[]), mock.patch.object(sp, 'amd', return_value=[]), \
+                mock.patch.object(sp, 'disk', return_value={'used': 50.0, 'total': 10}):
+            self.assertEqual(sp.snapshot(), {'cpu': 10.0, 'ram': 20.0, 'gpus': [], 'disk': {'used': 50.0, 'total': 10}})
+        with mock.patch.object(sp, 'cpu', return_value=10.0), mock.patch.object(sp, 'ram', return_value=20.0), \
+                mock.patch.object(sp, 'nvidia', return_value=[]), mock.patch.object(sp, 'amd', return_value=[]), \
+                mock.patch.object(sp, 'disk', side_effect=OSError):
+            self.assertNotIn('disk', sp.snapshot())
 
 
 if __name__ == '__main__':

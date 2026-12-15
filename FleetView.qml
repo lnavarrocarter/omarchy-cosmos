@@ -73,7 +73,9 @@ Item {
       textFormat: Text.PlainText
       font.family: "monospace"; font.pixelSize: 11
       color: "#7dffb0"
-      text: w && root.strings ? root.strings.t("weather.line").arg(w.cpu).arg(w.ram).arg(w.gpu < 0 ? "-" : w.gpu) : ""
+      readonly property var disk: root.sim.machine ? root.sim.machine.disk : null
+      text: w && root.strings ? root.strings.t("weather.line").arg(w.cpu).arg(w.ram).arg(w.gpu < 0 ? "-" : w.gpu)
+        .arg(disk ? disk.used : "-") : ""
     }
   }
 

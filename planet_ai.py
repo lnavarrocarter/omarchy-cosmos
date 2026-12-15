@@ -4,7 +4,8 @@
     planet_ai.py [--engine auto|ollama|claude|offline] [options] -- "a frozen blue world with pink rings"
 
 Prints {"engine": "...", "planet": {...}}: a planet spec for looks.js
-(style, colors, rings, ringColors, spot, rim, name, seed). The model never
+(style, colors, rings, ringColors, spot, rim, name, seed) and its character
+(terrain, swirl, haze, ringTilt, ringOpen, ringWidth, features, mood, lore). The model never
 draws pixels; it only picks those parameters, and every value is checked
 here and again in looks.js.
 
@@ -45,6 +46,12 @@ HUB_TIMEOUT = 240            # seconds before the task is cancelled
 HUB_POLL = 2
 DEFAULT_CLAUDE_MODEL = 'claude-opus-5-5'
 MAX_DESCRIPTION = 300
+FEATURES = ['craters', 'volcanoes', 'rift', 'cities', 'storms', 'aurora', 'moonlet']
+MOODS = ['calm', 'lively', 'wild']
+# The character's numbers: (lowest, highest).
+RANGES = {'terrain': (0.5, 2.5), 'swirl': (0.0, 1.0), 'haze': (0.0, 1.0), 'ringTilt': (-0.7, 0.7),
+          'ringOpen': (0.12, 0.6), 'ringWidth': (0.5, 1.6)}
+MAX_LORE = 140
 
 SCHEMA = {
     'type': 'object',
@@ -56,9 +63,20 @@ SCHEMA = {
         'rings': {'type': 'boolean'},
         'ringColors': {'type': 'array', 'items': {'type': 'string', 'description': '#rrggbb'}},
         'spot': {'type': 'string', 'description': '#rrggbb, the storm spot (storm style only)'},
-        'rim': {'type': 'string', 'description': '#rrggbb, the thin atmosphere glow'},
+        'rim': {'type': 'string', 'description': '#rrggbb, the atmosphere glow'},
+        'terrain': {'type': 'number', 'description': '0.5 huge continents or wide bands .. 2.5 archipelagos or fine stripes'},
+        'swirl': {'type': 'number', 'description': '0 calm, smooth surface .. 1 boiling, turbulent'},
+        'haze': {'type': 'number', 'description': '0 thin rim .. 1 thick glowing atmosphere'},
+        'ringTilt': {'type': 'number', 'description': '-0.7 .. 0.7, how the rings lean'},
+        'ringOpen': {'type': 'number', 'description': '0.12 seen edge-on .. 0.6 seen wide open'},
+        'ringWidth': {'type': 'number', 'description': '0.5 thin .. 1.6 wide'},
+        'features': {'type': 'array', 'items': {'type': 'string', 'enum': FEATURES},
+                     'description': '0 to 3 marks of its own'},
+        'mood': {'type': 'string', 'enum': MOODS},
+        'lore': {'type': 'string', 'description': "One short evocative sentence about the planet, in the user's language"},
     },
-    'required': ['name', 'style', 'colors', 'rings', 'ringColors', 'spot', 'rim'],
+    'required': ['name', 'style', 'colors', 'rings', 'ringColors', 'spot', 'rim', 'terrain', 'swirl', 'haze',
+                 'ringTilt', 'ringOpen', 'ringWidth', 'features', 'mood', 'lore'],
     'additionalProperties': False,
 }
 
@@ -71,7 +89,18 @@ INSTRUCTIONS = (
     '3-6 surface colours ordered dark to light (for ocean: deep water, shallow water, land, beach, clouds; '
     'for lava: rock, dark rock, glow, bright glow; for tech exactly 6: plate, seam, ocean, shallows, '
     'fissure, city lights), rings or not, 2-3 ring colours, a storm spot colour, a rim glow colour and a short '
-    'name. Colours are #rrggbb. Keep the palette harmonious and readable on a dark night-blue background.'
+    'name. Colours are #rrggbb. Keep the palette harmonious and readable on a dark night-blue background.\n'
+    'Give every planet a personality of its own, so no two look alike: '
+    'terrain (0.5 huge continents or wide bands .. 2.5 archipelagos or fine stripes), '
+    'swirl (0 calm and smooth .. 1 boiling and turbulent), haze (0 thin rim .. 1 thick glowing atmosphere, '
+    'in the rim colour), and for rings ringTilt (-0.7 .. 0.7, how they lean), ringOpen (0.12 edge-on .. 0.6 '
+    'wide open) and ringWidth (0.5 thin .. 1.6 wide). Pick 0 to 3 features that fit the story: '
+    + ', '.join(FEATURES) + ' (craters = impact scars, volcanoes = glowing cones, rift = one great glowing scar '
+    'across the globe, cities = lights on the night side, storms = a swarm of spiral storms in the spot colour, '
+    'aurora = polar lights in the spot colour, moonlet = a tiny moon of its own). '
+    'mood is how it moves: calm, lively or wild. lore is one short evocative sentence about the planet, in the '
+    "language of the user's description, and the name should have character too. Be bold: use the full ranges, "
+    'and when the description is vague, invent something surprising rather than a plain default.'
 )
 
 # ------------------------------------------------------------------ cleaning
@@ -97,6 +126,24 @@ def clean(p):
     for k in ('spot', 'rim'):
         if isinstance(p.get(k), str) and HEX.match(p[k]):
             spec[k] = p[k].lower()
+    for k, (lo, hi) in RANGES.items():
+        v = p.get(k)
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) != float('inf'):
+            spec[k] = round(max(lo, min(hi, float(v))), 2)
+    feats = []
+    for f in p.get('features') if isinstance(p.get('features'), list) else []:
+        if f in FEATURES and f not in feats and len(feats) < 3:
+            feats.append(f)
+    if feats:
+        spec['features'] = feats
+    if p.get('mood') in MOODS:
+        spec['mood'] = p['mood']
+    lore = p.get('lore')
+    if isinstance(lore, str):
+        lore = re.sub(r'[\x00-\x1f\x7f]', ' ', lore)
+        lore = re.sub(r'\s+', ' ', re.sub(r'[<>&"`]', '', lore)).strip()[:MAX_LORE]
+        if lore:
+            spec['lore'] = lore
     name = p.get('name')
     if isinstance(name, str):
         name = re.sub(r'[^\w .\'-]', '', name, flags=re.UNICODE).strip()[:40]
@@ -107,6 +154,17 @@ def clean(p):
 
 def seed_for(text):
     return int(hashlib.sha256(text.encode('utf-8')).hexdigest()[:6], 16) % 1000
+
+
+def vary(spec, text):
+    """Fill the character a model left out from the description's hash, so
+    two planets never share the same defaults; what it chose is kept."""
+    digest = hashlib.sha256(('character:' + text).encode('utf-8')).digest()
+    for i, (k, (lo, hi)) in enumerate(sorted(RANGES.items())):
+        if k not in spec:
+            spec[k] = round(lo + (hi - lo) * digest[i] / 255, 2)
+    spec.setdefault('mood', MOODS[digest[8] % 3])
+    return spec
 
 
 # ------------------------------------------------------------------ offline
@@ -141,7 +199,7 @@ RAMPS = {
 }
 STYLE_WORDS = [
     ('tech', ['tecnológico', 'tecnologico', 'tecnológica', 'tecnologica', 'tech', 'technological', 'máquina', 'maquina',
-              'machine', 'mecánico', 'mecanico', 'metálico', 'metalico', 'metal', 'cyberpunk', 'ciudad', 'city',
+              'machine', 'mecánico', 'mecanico', 'metálico', 'metalico', 'metal', 'cyberpunk',
               'ecumenópolis', 'ecumenopolis', 'robot', 'industrial', 'fábrica', 'fabrica', 'factory', 'nave', 'naves',
               'nodriza', 'nodrizas', 'satélites', 'satelites', 'estaciones']),
     ('lava', ['lava', 'volcán', 'volcan', 'volcanic', 'volcánico', 'volcanico', 'magma', 'fuego', 'fire', 'infierno', 'hell', 'molten', 'fundido']),
@@ -149,7 +207,7 @@ STYLE_WORDS = [
     ('ocean', ['océano', 'oceano', 'ocean', 'mar', 'sea', 'agua', 'water', 'tierra', 'earth', 'continentes', 'continents', 'islas', 'islands', 'habitable', 'vida', 'life', 'bosque', 'forest']),
     ('crystal', ['cristal', 'crystal', 'gema', 'gem', 'diamante', 'diamond', 'cuarzo', 'quartz', 'brillante', 'shiny']),
     ('storm', ['tormenta', 'storm', 'huracán', 'huracan', 'hurricane', 'ciclón', 'ciclon', 'cyclone', 'mancha', 'spot', 'júpiter', 'jupiter']),
-    ('rocky', ['desierto', 'desert', 'roca', 'rock', 'rocoso', 'rocky', 'cráter', 'crater', 'cráteres', 'craters', 'marte', 'mars', 'árido', 'arido', 'arid', 'luna', 'moon', 'polvo', 'dust']),
+    ('rocky', ['desierto', 'desert', 'roca', 'rock', 'rocoso', 'rocky', 'cráter', 'crater', 'cráteres', 'craters', 'marte', 'mars', 'árido', 'arido', 'arid', 'polvo', 'dust']),
     ('bands', ['gaseoso', 'gas', 'gigante', 'giant', 'bandas', 'bands', 'franjas', 'stripes', 'rayas', 'saturno', 'saturn']),
 ]
 NO_RINGS = re.compile(r'\b(sin anillos?|no rings?|without rings?|ringless)\b')
@@ -157,6 +215,50 @@ RINGS = re.compile(r'\b(anillos?|rings?|ringed|aros?)\b')
 STYLE_DEFAULT = {'lava': ['black', 'orange', 'yellow'], 'ice': ['cyan', 'white'], 'ocean': ['blue', 'green'],
                  'crystal': ['purple', 'cyan'], 'storm': ['orange', 'brown'], 'rocky': ['red', 'orange'],
                  'bands': ['orange', 'yellow'], 'tech': ['gray', 'cyan', 'orange']}
+
+
+FEATURE_WORDS = {
+    'craters': ['cráter', 'crater', 'cráteres', 'craters', 'impactos', 'impacts', 'meteoritos', 'cicatrices'],
+    'volcanoes': ['volcán', 'volcan', 'volcanes', 'volcanoes', 'volcano', 'erupción', 'erupcion', 'eruptions'],
+    'rift': ['grieta', 'grietas', 'rift', 'cañón', 'canon', 'canyon', 'fractura', 'roto', 'rota', 'partido', 'scar'],
+    'cities': ['ciudad', 'ciudades', 'city', 'cities', 'luces', 'lights', 'civilización', 'civilizacion', 'habitado'],
+    'storms': ['tormentas', 'storms', 'huracanes', 'hurricanes', 'remolinos', 'ciclones', 'vórtices', 'vortices'],
+    'aurora': ['aurora', 'auroras', 'boreal', 'polar lights'],
+    'moonlet': ['luna', 'lunita', 'moon', 'moonlet', 'satélite natural', 'compañera'],
+}
+MOOD_WORDS = {
+    'calm': ['tranquilo', 'tranquila', 'calmo', 'calma', 'sereno', 'serena', 'calm', 'peaceful', 'quiet', 'dormido'],
+    'wild': ['salvaje', 'caótico', 'caotico', 'furioso', 'furiosa', 'violento', 'violenta', 'wild', 'chaotic',
+             'angry', 'turbulento', 'turbulenta', 'hirviente', 'boiling'],
+}
+
+
+def character(t, toks):
+    """The character the words ask for; the rest is left to vary()."""
+    out = {}
+    feats = [f for f, keys in FEATURE_WORDS.items() if any(k in toks or (' ' in k and k in t) for k in keys)]
+    if feats:
+        out['features'] = feats[:3]
+    for mood, keys in MOOD_WORDS.items():
+        if any(k in toks for k in keys):
+            out['mood'] = mood
+    if out.get('mood') == 'wild':
+        out['swirl'] = 0.85
+    elif out.get('mood') == 'calm':
+        out['swirl'] = 0.1
+    if any(k in toks for k in ('archipiélago', 'archipielago', 'islas', 'islands', 'archipelago', 'finas', 'fine')):
+        out['terrain'] = 2.2
+    elif any(k in toks for k in ('continente', 'continentes', 'continents', 'pangea', 'anchas', 'wide')):
+        out['terrain'] = 0.6
+    if any(k in toks for k in ('atmósfera', 'atmosfera', 'atmosphere', 'neblina', 'niebla', 'fog', 'haze', 'resplandor',
+                               'glow', 'brillo', 'denso', 'densa', 'dense')):
+        out['haze'] = 0.8
+    if any(k in toks for k in ('inclinado', 'inclinados', 'inclinada', 'tilted', 'vertical', 'verticales')):
+        out['ringTilt'] = 0.6
+        out['ringOpen'] = 0.45
+    if any(k in toks for k in ('anchos', 'anchas', 'enorme', 'enormes', 'gigantes', 'huge', 'wide')):
+        out['ringWidth'] = 1.5
+    return out
 
 
 def words(text):
@@ -243,6 +345,7 @@ def offline(text):
         # An artificial ring: metal rails and deck, running lights like the cities.
         spec['ringColors'] = [cols[0], cols[1], cols[5]]
         spec['rim'] = cols[3]
+    spec.update(character(t, toks))
     words_kept = [w for w in re.findall(r"[\wáéíóúñü]+", text) if len(w) > 3][:3]
     spec['name'] = ' '.join(words_kept).title()[:40] or 'Custom world'
     return spec
@@ -292,7 +395,9 @@ def hub_prompt(text):
     return (INSTRUCTIONS + '\n\nThis request is not about the files in this workspace: do not read, run or change '
             'anything. Reply with one JSON object and nothing else (no prose, no code fence), with exactly these keys: '
             'name (string), style (one of ' + ', '.join(STYLES) + '), colors (3 to 6 "#rrggbb"), rings (true or '
-            'false), ringColors (2 or 3 "#rrggbb"), spot ("#rrggbb"), rim ("#rrggbb").\n\nPlanet description: ' + text)
+            'false), ringColors (2 or 3 "#rrggbb"), spot ("#rrggbb"), rim ("#rrggbb"), terrain, swirl, haze, ringTilt, '
+            'ringOpen, ringWidth (numbers), features (array of 0-3 of ' + ', '.join(FEATURES) + '), mood (one of '
+            + ', '.join(MOODS) + '), lore (string).\n\nPlanet description: ' + text)
 
 
 def json_in(summary):
@@ -418,6 +523,7 @@ def create(text, engine='auto', ollama_url='http://127.0.0.1:11434', ollama_mode
         if spec:
             spec['seed'] = seed_for(text)
             spec.setdefault('name', 'Custom world')
+            vary(spec, text)
             return {'engine': label, 'planet': spec, 'notes': notes}
         notes.append('%s: unusable answer' % name)
     raise RuntimeError('; '.join(notes) or 'no engine worked')

@@ -8,6 +8,7 @@ import "sprites.js" as Sprites
 import "fleet.js" as Fleet
 import "memory.js" as Memory
 import "daycycle.js" as Day
+import "machine.js" as Machine
 import "episodes.js" as Episodes
 import "looks.js" as Looks
 import "stationlife.js" as StationLife
@@ -78,6 +79,11 @@ Item {
     planetSpin: true,
     spinMinutes: 40,
     planetFx: true,
+    // The computer lives in the planet (machine.js): disk → polar caps,
+    // RAM → clouds, CPU → spin and big moments.
+    planetMachine: true,
+    // Planets kept in the Studio (looks.js gallery): designs only.
+    planetGallery: [],
     planetEvents: true,
     planetEventEvery: [180, 420],
     couriers: true,
@@ -355,7 +361,7 @@ Item {
     if (world && attractors.length) { fleetCtx = Fleet.layout(world, attractors, fleetRoster, zones); fleetCtx.moons = moonMap }
     fleetVersion++
   }
-  onCfgChanged: refreshRoster()
+  onCfgChanged: { refreshRoster(); syncCaps() }
   property string spritesKey: ""
   onLookChanged: buildSprites()
 
@@ -444,14 +450,15 @@ Item {
   property real planetSpin: 0
   property int spinShift: 0
   function newPlanet(light, quiet) {
-    planetRig = Sprites.planetRig(80, look.planet, light, quiet)
+    planetRig = Sprites.planetRig(80, cfg.planetMachine ? Machine.planetSpec(look.planet, machine) : look.planet, light, quiet)
     return Sprites.planetFrame(planetRig, planetSpin)
   }
   function turnPlanet(dt) {
     // With project cities on it the planet is a map: it holds still so
     // every city stays over the same ground.
     if (!cfg.planetSpin || !planetRig || quietPlanet()) return
-    var minutes = Math.max(2, Number(cfg.spinMinutes) || 40)
+    var minutes = Math.max(2, Number(cfg.spinMinutes) || 40) / (cfg.planetMachine ? Machine.spin(cpu) : 1)
+      / Looks.pace(look.planet.mood)
     // Leftwards to rightwards, like the sun's path across the panorama.
     planetSpin -= dt * Math.PI * 2 / (minutes * 60)
     var shift = Math.round(planetSpin * 80)
@@ -472,7 +479,8 @@ Item {
     // Somewhere on the side facing us, away from the poles.
     planetEvent = { kind: kind, at: t, length: PlanetFx.eventLength(kind),
                     lon: planetSpin + (rand() - 0.5) * 1.4, lat: (rand() - 0.5) * 1.1 }
-    nextPlanetEvent = t + randRange(cfg.planetEventEvery || [180, 420])
+    nextPlanetEvent = t + randRange(cfg.planetEventEvery || [180, 420]) * (cfg.planetMachine ? Machine.eventWait(cpu) : 1)
+      / Looks.pace(look.planet.mood)
     fireEvent("planetEvent", { kind: kind })
     return kind
   }
@@ -1176,6 +1184,21 @@ Item {
   property int weatherReadings: 0
   property real rockClock: 0
   property var weather: null
+  // The computer's traits on the planet (machine.js), from the same reading.
+  property var machine: Machine.traits({})
+  readonly property int planetClouds: cfg.planetMachine && cfg.weather ? machine.ram.clouds : -1
+  property string capsKey: ""
+  // Redraw the planet when its caps move a step (or the setting flips).
+  function syncCaps() {
+    var key = cfg.planetMachine && machine.disk ? machine.disk.caps + (machine.disk.full ? "!" : "") : ""
+    if (key === capsKey) return
+    capsKey = key
+    if (sprites.planet) {
+      var sp = Object.assign({}, sprites)
+      sp.planet = newPlanet(planetLight, quietPlanet())
+      sprites = sp
+    }
+  }
 
   function pct(v) { v = Number(v); return isFinite(v) ? Math.max(0, Math.min(100, v)) / 100 : 0 }
 
@@ -1193,6 +1216,8 @@ Item {
     var g = Array.isArray(d.gpus) && d.gpus.length ? d.gpus[0] : null
     gpuTarget = g ? pct(g.usage) : 0
     weather = { cpu: Math.round(cpuTarget * 100), ram: Math.round(ramTarget * 100), gpu: g ? Math.round(gpuTarget * 100) : -1 }
+    machine = Machine.traits(d)
+    syncCaps()
     var names = []
     if (Array.isArray(d.projects))
       for (var i = 0; i < d.projects.length && i < 12; i++)

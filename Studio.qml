@@ -268,10 +268,69 @@ Item {
         try { r = JSON.parse(String(text || "")) } catch (e) { studio.aiStatus = strings.t("studio.ai.failed"); return }
         if (!r || !r.planet) { studio.aiStatus = strings.t("studio.ai.failed"); return }
         studio.saveLook("planet", r.planet)
+        // Every planet made is kept, so trying another never loses it.
+        studio.keepPlanet(r.planet)
         studio.aiStatus = strings.t("studio.ai.done").arg(r.engine || "?").arg(String(r.planet.name || ""))
+          + (r.planet.lore ? "\n“" + Looks.planet(r.planet).lore + "”" : "")
       }
     }
     onExited: function(code) { if (code !== 0 && studio.aiBusy) { studio.aiBusy = false; studio.aiStatus = strings.t("studio.ai.failed") } }
+  }
+
+  // ---------------------------------------------------------------- the planet's character
+
+  // Change part of the planet's design by hand: it becomes your own planet.
+  function savePlanet(patch) {
+    var p = Looks.design(look.planet)
+    for (var k in patch) p[k] = patch[k]
+    p.preset = "custom"
+    saveLook("planet", p)
+  }
+  function toggleFeature(f) {
+    var list = (look.planet.features || []).slice()
+    var i = list.indexOf(f)
+    if (i >= 0) list.splice(i, 1)
+    else { list.push(f); if (list.length > 3) list.shift() }
+    savePlanet({ features: list })
+  }
+  // A slider's 0..100 for a value in lo..hi, and back.
+  function toPct(v, lo, hi) { return Math.round((Number(v) - lo) / (hi - lo) * 100) }
+  function fromPct(v, lo, hi) { return Math.round((lo + (hi - lo) * v / 100) * 100) / 100 }
+  // Its word for a 0..100 slider; lo and hi are where low ends and high starts.
+  function third(v, key, lo, hi) {
+    return strings.t(key + (v < (lo === undefined ? 34 : lo) ? ".low" : v > (hi === undefined ? 66 : hi) ? ".high" : ".mid"))
+  }
+
+  // ---------------------------------------------------------------- sharing planets
+
+  readonly property var gallery: Looks.gallery(cfg.planetGallery)
+  property string shareStatus: ""
+  function keepPlanet(p) { save({ planetGallery: Looks.galleryAdd(cfg.planetGallery, p) }) }
+  function copyPlanetCode() {
+    copyProc.command = ["wl-copy", "--", Looks.planetCode(look.planet)]
+    copyProc.running = true
+    shareStatus = strings.t("studio.share.copied")
+  }
+  function usePlanetCode(text) {
+    var p = Looks.planetFromCode(text)
+    if (!p) { shareStatus = strings.t("studio.share.badCode"); return false }
+    saveLook("planet", p)
+    keepPlanet(p)
+    shareStatus = strings.t("studio.share.pasted").arg(p.name)
+    return true
+  }
+  Process { id: copyProc }
+
+  // The computer's traits on the planet now (machine.js, via Cosmos).
+  readonly property var machine: sim && sim.machine ? sim.machine : null
+  readonly property var machineLines: {
+    var m = machine
+    if (!m || !cfg.weather) return [strings.t("studio.machine.noWeather")]
+    var out = []
+    if (m.disk) out.push(strings.t(m.disk.full ? "machine.diskFull" : "machine.disk").arg(m.disk.used).arg(m.disk.size))
+    out.push(strings.t("machine.ram").arg(m.ram.used).arg(m.ram.clouds))
+    out.push(strings.t("machine.cpu").arg(m.cpu.used).arg(Math.round(m.cpu.spin * 10) / 10))
+    return out
   }
 
   function describePlanet(text) {
@@ -332,6 +391,14 @@ Item {
         Keys.onPressed: function(event) {
           if (event.key === Qt.Key_Escape) { studio.close(); event.accepted = true }
           else if (event.key === Qt.Key_Z && (event.modifiers & Qt.ControlModifier)) { studio.undo(); event.accepted = true }
+          else if (event.key === Qt.Key_PageDown || event.key === Qt.Key_PageUp || event.key === Qt.Key_Home || event.key === Qt.Key_End) {
+            // Page through the tab from the keyboard.
+            var max = Math.max(0, flick.contentHeight - flick.height)
+            var to = event.key === Qt.Key_Home ? 0 : event.key === Qt.Key_End ? max
+              : flick.contentY + (event.key === Qt.Key_PageDown ? 1 : -1) * flick.height * 0.85
+            flick.contentY = Math.max(0, Math.min(max, to))
+            event.accepted = true
+          }
         }
       }
 
@@ -639,6 +706,225 @@ Item {
                 var p = JSON.parse(JSON.stringify(studio.look.planet))
                 p.rings = !p.rings
                 studio.saveLook("planet", p)
+              }
+            }
+
+            Text {
+              visible: !!studio.look.planet.lore
+              width: parent.width; wrapMode: Text.WordWrap
+              textFormat: Text.PlainText
+              text: "“" + studio.look.planet.lore + "”"
+              color: studio.fg; opacity: 0.8
+              font.family: Style.font.family; font.pixelSize: Style.font.body; font.italic: true
+            }
+
+            // Its character, by hand (the AI sets it too).
+            Header { text: strings.t("studio.section.character") }
+            Text {
+              width: parent.width; wrapMode: Text.WordWrap
+              textFormat: Text.PlainText
+              text: strings.t("studio.char.hint")
+              color: studio.fg; opacity: 0.55
+              font.family: Style.font.family; font.pixelSize: Style.font.caption
+            }
+            SliderRow {
+              st: studio
+              label: strings.t("studio.char.terrain"); minimum: 0; maximum: 100; step: 1
+              value: studio.toPct(studio.look.planet.terrain, 0.5, 2.5)
+              valueText: studio.third(liveValue, "studio.char.terrain", 17, 55)
+              onCommit: function(v) { studio.savePlanet({ terrain: studio.fromPct(v, 0.5, 2.5) }) }
+            }
+            SliderRow {
+              st: studio
+              label: strings.t("studio.char.swirl"); minimum: 0; maximum: 100; step: 1
+              value: studio.toPct(studio.look.planet.swirl, 0, 1)
+              valueText: studio.third(liveValue, "studio.char.swirl")
+              onCommit: function(v) { studio.savePlanet({ swirl: studio.fromPct(v, 0, 1) }) }
+            }
+            SliderRow {
+              st: studio
+              label: strings.t("studio.char.haze"); minimum: 0; maximum: 100; step: 1
+              value: studio.toPct(studio.look.planet.haze, 0, 1)
+              valueText: studio.third(liveValue, "studio.char.haze")
+              onCommit: function(v) { studio.savePlanet({ haze: studio.fromPct(v, 0, 1) }) }
+            }
+            Column {
+              visible: studio.look.planet.rings && studio.look.planet.style !== "tech"
+              width: parent.width
+              spacing: Style.spacing.md
+              SliderRow {
+                st: studio
+                label: strings.t("studio.char.ringTilt"); minimum: 0; maximum: 100; step: 1
+                value: studio.toPct(studio.look.planet.ringTilt, -0.7, 0.7)
+                valueText: studio.third(liveValue, "studio.char.ringTilt")
+                onCommit: function(v) { studio.savePlanet({ ringTilt: studio.fromPct(v, -0.7, 0.7) }) }
+              }
+              SliderRow {
+                st: studio
+                label: strings.t("studio.char.ringOpen"); minimum: 0; maximum: 100; step: 1
+                value: studio.toPct(studio.look.planet.ringOpen, 0.12, 0.6)
+                valueText: studio.third(liveValue, "studio.char.ringOpen")
+                onCommit: function(v) { studio.savePlanet({ ringOpen: studio.fromPct(v, 0.12, 0.6) }) }
+              }
+              SliderRow {
+                st: studio
+                label: strings.t("studio.char.ringWidth"); minimum: 0; maximum: 100; step: 1
+                value: studio.toPct(studio.look.planet.ringWidth, 0.5, 1.6)
+                valueText: studio.third(liveValue, "studio.char.ringWidth")
+                onCommit: function(v) { studio.savePlanet({ ringWidth: studio.fromPct(v, 0.5, 1.6) }) }
+              }
+            }
+            Text {
+              textFormat: Text.PlainText
+              text: strings.t("studio.char.features")
+              color: studio.fg
+              font.family: Style.font.family; font.pixelSize: Style.font.body
+            }
+            Flow {
+              width: parent.width
+              spacing: Style.spacing.sm
+              Repeater {
+                model: Looks.FEATURES
+                Rectangle {
+                  required property string modelData
+                  readonly property bool on: (studio.look.planet.features || []).indexOf(modelData) >= 0
+                  width: featText.implicitWidth + Style.spacing.lg * 2; height: featText.implicitHeight + Style.spacing.sm * 2
+                  radius: height / 2
+                  color: on ? Qt.rgba(studio.accent.r, studio.accent.g, studio.accent.b, 0.18) : Qt.rgba(1, 1, 1, 0.04)
+                  border.width: on ? 2 : 1
+                  border.color: on ? studio.accent : Qt.rgba(1, 1, 1, 0.14)
+                  Text {
+                    id: featText
+                    anchors.centerIn: parent
+                    textFormat: Text.PlainText
+                    text: strings.t("studio.feature." + parent.modelData)
+                    color: parent.on ? studio.accent : studio.fg
+                    font.family: Style.font.family; font.pixelSize: Style.font.caption
+                  }
+                  MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: studio.toggleFeature(parent.modelData)
+                  }
+                }
+              }
+            }
+            ChoiceRow {
+              st: studio
+              label: strings.t("studio.char.mood")
+              value: String(studio.look.planet.mood || "lively")
+              options: Looks.MOODS.map(function(m) { return { value: m, label: strings.t("studio.mood." + m) } })
+              onPicked: function(v) { studio.savePlanet({ mood: v }) }
+            }
+
+            // Your computer lives in the planet (machine.js).
+            Header { text: strings.t("studio.section.machine") }
+            SwitchRow {
+              st: studio; key: "planetMachine"
+              label: strings.t("studio.machine.on"); hint: strings.t("studio.machine.hint")
+            }
+            Column {
+              visible: !!studio.cfg.planetMachine
+              width: parent.width
+              spacing: Style.spacing.xxs
+              Repeater {
+                model: studio.machineLines
+                Text {
+                  required property string modelData
+                  width: parent.width; wrapMode: Text.WordWrap
+                  textFormat: Text.PlainText
+                  text: "• " + modelData
+                  color: studio.fg; opacity: 0.75
+                  font.family: Style.font.family; font.pixelSize: Style.font.caption
+                }
+              }
+            }
+
+            // Keep planets, and pass them on as a code.
+            Header { text: strings.t("studio.section.share") }
+            Row {
+              spacing: Style.spacing.md
+              Button {
+                text: strings.t("studio.share.keep")
+                bordered: true
+                onClicked: { studio.keepPlanet(studio.look.planet); studio.shareStatus = strings.t("studio.share.kept") }
+              }
+              Button {
+                text: strings.t("studio.share.copy")
+                bordered: true
+                onClicked: studio.copyPlanetCode()
+              }
+            }
+            Row {
+              width: parent.width
+              spacing: Style.spacing.md
+              TextField {
+                id: codeField
+                width: parent.width - pasteButton.width - Style.spacing.md
+                placeholderText: strings.t("studio.share.placeholder")
+                maximumLength: 2048
+                onAccepted: if (studio.usePlanetCode(text)) text = ""
+              }
+              Button {
+                id: pasteButton
+                text: strings.t("studio.share.use")
+                bordered: true
+                onClicked: if (studio.usePlanetCode(codeField.text)) codeField.text = ""
+              }
+            }
+            Text {
+              visible: studio.shareStatus !== ""
+              width: parent.width; wrapMode: Text.WordWrap
+              textFormat: Text.PlainText
+              text: studio.shareStatus
+              color: studio.accent
+              font.family: Style.font.family; font.pixelSize: Style.font.caption
+            }
+            Text {
+              width: parent.width; wrapMode: Text.WordWrap
+              textFormat: Text.PlainText
+              text: studio.gallery.length ? strings.t("studio.share.galleryHint") : strings.t("studio.share.empty")
+              color: studio.fg; opacity: 0.55
+              font.family: Style.font.family; font.pixelSize: Style.font.caption
+            }
+            Grid {
+              visible: studio.gallery.length > 0
+              columns: 4
+              spacing: Style.spacing.sm
+              Repeater {
+                model: studio.gallery
+                Tile {
+                  id: keptTile
+                  required property var modelData
+                  required property int index
+                  st: studio
+                  width: (card.innerW - Style.spacing.sm * 3) / 4
+                  height: Style.space(88)
+                  selected: JSON.stringify(Looks.design(studio.look.planet)) === JSON.stringify(modelData)
+                  label: modelData.name
+                  onPicked: studio.saveLook("planet", Object.assign({ preset: "custom" }, modelData))
+                  PixelSprite {
+                    anchors.centerIn: parent; anchors.verticalCenterOffset: -Style.space(8)
+                    sprite: Sprites.planet(18, 0, Looks.planet(keptTile.modelData))
+                    px: 1
+                  }
+                  // Forget it.
+                  Text {
+                    z: 3
+                    anchors { right: parent.right; top: parent.top; margins: Style.spacing.xs }
+                    textFormat: Text.PlainText
+                    text: "×"
+                    color: Commons.Color.menu.text; opacity: forgetMouse.containsMouse ? 1 : 0.45
+                    font.family: Style.font.family; font.pixelSize: Style.font.body
+                    MouseArea {
+                      id: forgetMouse
+                      anchors.fill: parent; anchors.margins: -Style.space(4)
+                      hoverEnabled: true
+                      cursorShape: Qt.PointingHandCursor
+                      onClicked: studio.save({ planetGallery: Looks.galleryRemove(studio.cfg.planetGallery, keptTile.index) })
+                    }
+                  }
+                }
               }
             }
 
